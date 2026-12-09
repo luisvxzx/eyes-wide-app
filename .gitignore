@@ -28,3 +28,6 @@ testes/saida/
 dist/
 # HTML de teste com dados de demonstração (ferramentas/gerar_teste.py); fica fora das cascas e do git
 eyes-wide-teste.html
+
+# instruções locais do agente de código (só na máquina)
+CLAUDE.md
