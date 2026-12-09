@@ -1,0 +1,25 @@
+plugins { id "com.android.application" }
+android {
+    namespace "com.eyeswide.app"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.eyeswide.app"
+        minSdk 26
+        targetSdk 34
+        versionCode 8
+        versionName "1.0"
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("EW_KEYSTORE") ?: "../eyes-wide.keystore")
+            storePassword System.getenv("EW_KS_PASS")
+            keyAlias "eyeswide"
+            keyPassword System.getenv("EW_KS_PASS")
+        }
+    }
+    buildTypes {
+        release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"; signingConfig signingConfigs.release }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation "androidx.webkit:webkit:1.12.1" }

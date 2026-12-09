@@ -1,0 +1,1 @@
+-keepclassmembers class com.eyeswide.app.MainActivity$Ponte { @android.webkit.JavascriptInterface <methods>; }

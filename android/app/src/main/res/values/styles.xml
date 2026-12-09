@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tema" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fundo</item>
+        <item name="android:statusBarColor">@color/fundo</item>
+        <item name="android:navigationBarColor">@color/fundo</item>
+        <item name="android:colorAccent">#C5F472</item>
+    </style>
+    <!-- usados pela abertura do Android 13+ (o app escolhe conforme o tema claro/escuro salvo) -->
+    <style name="TemaEscuro" parent="Tema" />
+    <style name="TemaClaro" parent="Tema" />
+    <color name="fundo">#0C0D10</color>
+    <color name="fundoClaro">#F5F6F8</color>
+</resources>

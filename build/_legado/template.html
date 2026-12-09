@@ -1,0 +1,962 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Painel Termômetro</title>
+<script>
+/* ===== DADOS-TERMOMETRO-INICIO ===== */
+const DADOS = __DADOS__;
+/* ===== DADOS-TERMOMETRO-FIM ===== */
+</script>
+<style>
+:root{
+  --bg:#0c0d10; --bg2:#13151a; --card:#171a20; --card2:#1d2129; --line:#262b35;
+  --tx:#eceef2; --tx2:#a3a9b6; --tx3:#6b7280;
+  --ok:#3ecf8e; --warn:#f5b73b; --crit:#ff5b5b; --info:#7aa7ff;
+  --certo:#3ecf8e; --aprox:#f5b73b; --estim:#b48cff;
+  --hot1:#ff5b5b; --hot2:#ff9a3c;
+  --r:14px;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font-family:var(--sans);-webkit-text-size-adjust:100%}
+body{min-height:100vh}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.wrap{max-width:980px;margin:0 auto;padding:0 16px}
+
+/* ---------- cabeçalho ---------- */
+header.top{position:relative;overflow:hidden;border-bottom:1px solid var(--line);
+  background:
+   radial-gradient(900px 260px at 85% -40%, rgba(255,91,91,.22), transparent 60%),
+   radial-gradient(700px 240px at 0% 120%, rgba(122,167,255,.12), transparent 60%),
+   var(--bg)}
+header.top::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 22px)}
+.hd{display:flex;gap:18px;align-items:center;padding-top:22px;padding-bottom:18px;position:relative;z-index:1}
+.brand small{display:block;letter-spacing:.32em;font-size:11px;color:var(--tx3);text-transform:uppercase}
+.brand h1{margin:2px 0 0;font-size:clamp(30px,8vw,52px);line-height:1.02;letter-spacing:-.02em;font-weight:900;
+  background:linear-gradient(180deg,#fff 30%,#c9ccd3);-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand .sub{color:var(--tx2);font-size:13px;margin-top:8px}
+.thermo{flex:0 0 auto;margin-left:auto;display:flex;align-items:flex-end;gap:22px;padding-bottom:14px}
+.thermo .read{text-align:right}
+.thermo .read b{display:block;font-size:28px;font-family:var(--mono);letter-spacing:-.02em}
+.thermo .read span{display:block;max-width:120px;font-size:10px;color:var(--tx3);text-transform:uppercase;letter-spacing:.14em}
+.tube{position:relative;margin-right:26px;width:22px;height:96px;border-radius:12px;background:#0a0b0e;border:1px solid #2c313c;overflow:visible}
+.tube .fill{position:absolute;left:3px;right:3px;bottom:3px;border-radius:9px;transition:height 1s cubic-bezier(.2,.8,.2,1)}
+.tube .bulb{position:absolute;left:50%;bottom:-14px;width:30px;height:30px;margin-left:-15px;border-radius:50%;border:1px solid #2c313c}
+.tube .tick{position:absolute;right:-9px;width:6px;height:1px;background:var(--tx3)}
+.tube .tick i{position:absolute;left:9px;top:-6px;font-size:9px;font-style:normal;color:var(--tx3);font-family:var(--mono)}
+
+/* ---------- abas ---------- */
+nav.tabs{position:sticky;top:0;z-index:20;background:rgba(12,13,16,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav.tabs .wrap{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+nav.tabs button{flex:1 0 auto;appearance:none;border:0;background:none;color:var(--tx2);font:600 14px var(--sans);padding:14px 12px;border-bottom:2px solid transparent;cursor:pointer}
+nav.tabs button[aria-selected=true]{color:var(--tx);border-bottom-color:var(--hot1)}
+nav.tabs button:focus-visible{outline:2px solid var(--info);outline-offset:-2px}
+
+/* ---------- alerta ---------- */
+.alerta{margin:14px 0 0;border-radius:var(--r);padding:12px 14px;display:none;gap:12px;align-items:flex-start;border:1px solid}
+.alerta.on{display:flex}
+.alerta.warn{background:rgba(245,183,59,.09);border-color:rgba(245,183,59,.45)}
+.alerta.crit{background:rgba(255,91,91,.10);border-color:rgba(255,91,91,.55)}
+.alerta .dot{width:10px;height:10px;border-radius:50%;margin-top:5px;flex:0 0 auto}
+.alerta.warn .dot{background:var(--warn);box-shadow:0 0 0 4px rgba(245,183,59,.18)}
+.alerta.crit .dot{background:var(--crit);box-shadow:0 0 0 4px rgba(255,91,91,.2);animation:pulse 1.6s infinite}
+.alerta b{display:block;margin-bottom:2px}
+.alerta .conta{font-size:13px;color:var(--tx2)}
+@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(255,91,91,0)}}
+
+/* ---------- layout ---------- */
+main{padding:6px 0 60px}
+section.tab{display:none}
+section.tab.on{display:block}
+.grid{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:760px){.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
+h2{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--tx3);margin:26px 0 10px;font-weight:700}
+h3{margin:0 0 12px;font-size:15px}
+.big{font-size:30px;font-family:var(--mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pos{color:var(--ok)} .neg{color:var(--crit)} .mut{color:var(--tx3)} .wrn{color:var(--warn)}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.kv:last-child{border-bottom:0}
+.kv .k{color:var(--tx2)}
+.kv.tot{border-top:1px solid var(--line);border-bottom:0;margin-top:4px;padding-top:10px;font-weight:700}
+.kv.tot .k{color:var(--tx)}
+.formula{font-family:var(--mono);font-size:12px;color:var(--tx2);background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:12px;line-height:1.6;overflow-wrap:anywhere}
+.note{font-size:12px;color:var(--tx3);margin-top:10px;line-height:1.5}
+.pill{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--tx2);vertical-align:middle}
+.pill.certo{color:var(--certo);border-color:rgba(62,207,142,.4)}
+.pill.aprox{color:var(--aprox);border-color:rgba(245,183,59,.4)}
+.pill.estim{color:var(--estim);border-color:rgba(180,140,255,.4)}
+.pill.cartao{color:var(--info);border-color:rgba(122,167,255,.4)}
+
+/* listas */
+.list{list-style:none;margin:0;padding:0}
+.list li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.list li:last-child{border-bottom:0}
+.list .d{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list .m{font-size:12px;color:var(--tx3);grid-column:1}
+.list .v{grid-row:1/3;grid-column:2;align-self:center;text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* tabela previsões */
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--tx3);text-align:right;font-weight:700;padding:8px 6px;border-bottom:1px solid var(--line)}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.tbl td{padding:9px 6px;border-bottom:1px solid var(--line);text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl td:first-child{font-family:var(--sans)}
+.tbl tr.fim td{background:rgba(62,207,142,.06)}
+.tbl .tag{display:block;font-family:var(--sans);font-size:11px;color:var(--ok);white-space:normal}
+.scroll{overflow-x:auto}
+@media(max-width:600px){
+  .tbl thead{display:none}
+  .tbl tr{display:grid;grid-template-columns:repeat(4,1fr);gap:2px 6px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .tbl td{border:0;padding:0;text-align:left;font-size:12px}
+  .tbl td:first-child{grid-column:1/-1;font-size:14px;margin-bottom:4px}
+  .tbl td:not(:first-child)::before{content:attr(data-l);display:block;font-family:var(--sans);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3);font-weight:700}
+  .tbl td:nth-child(2)::before{color:var(--certo)} .tbl td:nth-child(3)::before{color:var(--aprox)} .tbl td:nth-child(4)::before{color:var(--estim)}
+  .tbl tr.fim{background:rgba(62,207,142,.06);border-radius:8px;padding:10px 8px}
+  .tbl tr.fim td{background:none}
+}
+
+/* blocos certo/aprox/estim */
+.tri{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 4px}
+.tri div{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px}
+.tri span{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;font-weight:700}
+.tri b{display:block;font-family:var(--mono);font-size:14px;margin-top:4px;font-variant-numeric:tabular-nums}
+.tri .c span{color:var(--certo)} .tri .a span{color:var(--aprox)} .tri .e span{color:var(--estim)}
+details{margin-top:10px}
+details summary{cursor:pointer;color:var(--tx2);font-size:13px}
+details .kv{font-size:13px}
+
+/* medidor */
+.meter{position:relative;height:12px;border-radius:999px;background:var(--bg2);border:1px solid var(--line);margin:14px 0 22px}
+.meter .bar{position:absolute;left:0;top:0;bottom:0;border-radius:999px}
+.meter .mk{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--tx3)}
+.meter .mk i{position:absolute;top:20px;left:-12px;font-size:10px;font-style:normal;color:var(--tx3);font-family:var(--mono)}
+.meter .band{position:absolute;top:0;bottom:0;background:rgba(62,207,142,.18)}
+
+/* performance barras */
+.bars{display:flex;flex-direction:column;gap:12px}
+.brow{display:grid;grid-template-columns:64px 1fr 108px;gap:10px;align-items:center;font-size:13px}
+.brow .lab{color:var(--tx2)}
+.brow .track{position:relative;height:22px;background:var(--bg2);border-radius:6px;border:1px solid var(--line)}
+.brow .zero{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--tx3)}
+.brow .b{position:absolute;top:3px;bottom:3px;border-radius:4px}
+.brow .b.p{background:linear-gradient(90deg,rgba(62,207,142,.55),var(--ok))}
+.brow .b.n{background:linear-gradient(270deg,rgba(255,91,91,.55),var(--crit))}
+.brow .b.open{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.18) 0 4px,transparent 4px 8px)}
+.brow .val{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.brow details{grid-column:1/-1;margin:0}
+
+/* ---------- cartão animado ---------- */
+.cc-stage{perspective:1200px;max-width:380px;margin:6px auto 4px}
+.cc{position:relative;width:100%;aspect-ratio:1.586;transform-style:preserve-3d;transition:transform .8s cubic-bezier(.2,.8,.2,1);cursor:pointer;border-radius:18px}
+.cc.flip{transform:rotateY(180deg)}
+.cc .face{position:absolute;inset:0;border-radius:18px;padding:20px 22px;backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:hidden;
+  background:linear-gradient(135deg,#1c2a4a 0%,#0e1830 45%,#3b1420 100%);border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 20px 50px -20px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.12);display:flex;flex-direction:column}
+.cc .face::before{content:"";position:absolute;inset:-40%;background:linear-gradient(115deg,transparent 40%,rgba(255,255,255,.16) 50%,transparent 60%);animation:shine 5.5s ease-in-out infinite}
+.cc .face::after{content:"";position:absolute;right:-60px;top:-60px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(255,91,91,.35),transparent 65%)}
+.cc .back{transform:rotateY(180deg)}
+@keyframes shine{0%{transform:translateX(-60%)}55%,100%{transform:translateX(60%)}}
+.cc .row{display:flex;justify-content:space-between;align-items:center;position:relative;z-index:1}
+.cc .nm{font-weight:800;letter-spacing:.14em;text-transform:uppercase;font-size:14px}
+.cc .chip{width:42px;height:32px;border-radius:7px;background:linear-gradient(135deg,#e9c46a,#b08a2e);position:relative;margin-top:18px;z-index:1}
+.cc .chip::before{content:"";position:absolute;inset:7px 10px;border:1px solid rgba(0,0,0,.25);border-radius:3px}
+.cc .lbl{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.6);position:relative;z-index:1}
+.cc .amt{font-family:var(--mono);font-size:clamp(24px,7vw,30px);letter-spacing:-.01em;position:relative;z-index:1;font-variant-numeric:tabular-nums}
+.cc .spacer{flex:1}
+.cc .stripe{height:40px;background:#050608;margin:6px -22px 14px;position:relative;z-index:1}
+.cc .hint{font-size:11px;color:rgba(255,255,255,.5);text-align:center;margin-top:8px}
+.cc-hint{text-align:center;font-size:11px;color:var(--tx3)}
+@media (prefers-reduced-motion: reduce){.cc .face::before{animation:none}.cc{transition:none}.alerta.crit .dot{animation:none}.tube .fill{transition:none}}
+
+footer{color:var(--tx3);font-size:11px;text-align:center;padding:24px 0 40px}
+.empty{color:var(--tx3);font-size:13px;padding:8px 0}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap hd">
+    <div class="brand">
+      <small>Gestão financeira</small>
+      <h1>TERMÔ<br>METRO</h1>
+      <div class="sub" id="hd-sub"></div>
+    </div>
+    <div class="thermo" aria-label="Gastos previstos do próximo mês sobre entradas previstas">
+      <div class="read"><span>Próx. mês</span><b id="th-pct">—</b><span id="th-lab">gastos ÷ entradas</span></div>
+      <div class="tube" id="tube"><div class="fill" id="th-fill"></div><div class="bulb" id="th-bulb"></div></div>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <div class="wrap">
+    <button role="tab" data-tab="principal" aria-selected="true">Principal</button>
+    <button role="tab" data-tab="cartao" aria-selected="false">Cartão</button>
+    <button role="tab" data-tab="performance" aria-selected="false">Performance</button>
+    <button role="tab" data-tab="economias" aria-selected="false">Economias</button>
+  </div>
+</nav>
+
+<div class="wrap">
+  <div class="alerta" id="alerta" role="status"><div class="dot"></div><div><b id="al-t"></b><div class="conta" id="al-c"></div></div></div>
+  <main>
+    <section class="tab on" id="tab-principal"></section>
+    <section class="tab" id="tab-cartao"></section>
+    <section class="tab" id="tab-performance"></section>
+    <section class="tab" id="tab-economias"></section>
+  </main>
+</div>
+<footer id="rodape"></footer>
+
+<script>
+"use strict";
+/* ============================================================
+   MOTOR DE CÁLCULO — nenhum valor real aqui; tudo vem de DADOS
+   ============================================================ */
+const T = (function(){
+
+const META_ECON = 0.20, FAIXA_MIN = 0.20, FAIXA_MAX = 0.30, ALERTA_ATENCAO = 0.80, ALERTA_CRITICO = 1.00;
+
+/* ---------- utilitários ---------- */
+function parseData(s){
+  if (s == null || s === "") return null;
+  if (s instanceof Date) return new Date(s.getFullYear(), s.getMonth(), s.getDate());
+  s = String(s).trim();
+  let m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+  if (m) return new Date(+m[3], +m[2]-1, +m[1]);
+  m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return new Date(+m[1], +m[2]-1, +m[3]);
+  return null;
+}
+function parseNum(v){
+  if (typeof v === "number") return isFinite(v) ? v : 0;
+  if (v == null || v === "") return 0;
+  let s = String(v).replace(/R\$|\s/g, "");
+  if (s.indexOf(",") >= 0) s = s.replace(/\./g, "").replace(",", ".");
+  const n = parseFloat(s); return isFinite(n) ? n : 0;
+}
+const norm = s => String(s == null ? "" : s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const sim = v => v === true || v === 1 || /^(s|sim|true|1|x)$/.test(norm(v));
+const mk = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2, "0");
+const addM = (k, n) => { const [y, m] = k.split("-").map(Number); return mk(new Date(y, m-1+n, 1)); };
+const diasNoMes = k => { const [y, m] = k.split("-").map(Number); return new Date(y, m, 0).getDate(); };
+const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const soma = (arr, f) => r2(arr.reduce((a, x) => a + (f ? f(x) : x), 0));
+const MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+const MESES_L = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+const rotMes = k => { const [y, m] = k.split("-").map(Number); return MESES[m-1] + "/" + String(y).slice(2); };
+const rotMesL = k => { const [y, m] = k.split("-").map(Number); return MESES_L[m-1] + " " + y; };
+
+const CAT = { entrada:"entrada", saida:"saida", diario:"diario", economia:"economia", cartao:"cartao" };
+
+/* ---------- normalização das abas ---------- */
+function prepara(D){
+  const meta = D.meta || {};
+  const hoje = parseData(meta.dataReferencia) || (function(){ const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); })();
+  const cartoes = (D.cartoes || []).map(c => ({ nome: c.nome, fech: parseNum(c.fechamento), fechFev: parseNum(c.fechamentoFevereiro) || parseNum(c.fechamento), venc: parseNum(c.vencimento) }));
+  const fixos = (D.fixos || []).map((f, i) => ({
+    i, desc: f.descricao, n: norm(f.descricao), valor: parseNum(f.valor), variavel: sim(f.valorVariavel),
+    tol: (function(v){ v = parseNum(String(f.tolerancia == null ? "" : f.tolerancia).replace("%", "")); return v > 0 && v < 1 ? v * 100 : v; })(), cat: norm(f.categoria), sub: f.subcategoria, nat: norm(f.natureza),
+    dia: parseNum(f.diaCobranca), cartao: f.cartao || "", inicio: parseData(f.inicio), fim: parseData(f.fim),
+    ativo: f.ativo === undefined || f.ativo === "" ? true : sim(f.ativo)
+  }));
+  const lanc = (D.lancamentos || []).map(l => {
+    const data = parseData(l.data), venc = parseData(l.vencimentoFatura);
+    const valor = parseNum(l.valor), sinal = String(l.sinal || "+").trim() === "-" ? -1 : 1;
+    const va = (l.valorAssinado === undefined || l.valorAssinado === "" || l.valorAssinado === null) ? r2(valor * sinal) : parseNum(l.valorAssinado);
+    return {
+      id: l.id, data, mes: data ? mk(data) : null, desc: l.descricao, n: norm(l.descricao), valor, sinal, va,
+      cat: norm(l.categoria), sub: l.subcategoria, nat: norm(l.natureza), cartao: l.cartao || "",
+      parcela: parseNum(l.parcela), totalParcelas: parseNum(l.totalParcelas), venc, mesVenc: venc ? mk(venc) : null,
+      origem: norm(l.origem), obs: l.observacao || "", tags: String(l.tags || "").split(/[,;]/).map(s => s.trim()).filter(Boolean)
+    };
+  }).filter(l => l.data);
+  const conc = (D.conciliacoes || []).map(c => ({ data: parseData(c.data), tipo: norm(c.tipo), ref: c.referencia, real: parseNum(c.valorReal) }));
+  return { meta, hoje, cartoes, fixos, lanc, conc };
+}
+
+/* ---------- regras do cartão ---------- */
+function cartaoDe(S, nome){ return S.cartoes.find(c => norm(c.nome) === norm(nome)) || S.cartoes[0] || { nome:"Cartão", fech:29, fechFev:28, venc:8 }; }
+function vencimentoDe(d, c){
+  const fech = d.getMonth() === 1 ? c.fechFev : c.fech;
+  const add = d.getDate() <= fech ? 1 : 2;
+  return new Date(d.getFullYear(), d.getMonth() + add, c.venc);
+}
+function fechamentoDaFatura(mesVenc, c){ // data de fechamento da fatura que vence em mesVenc
+  const k = addM(mesVenc, -1); const [y, m] = k.split("-").map(Number);
+  return new Date(y, m-1, (m-1) === 1 ? c.fechFev : c.fech);
+}
+
+/* ---------- fixos ---------- */
+function fixoAtivoEm(f, k){
+  if (!f.ativo) return false;
+  if (f.inicio && mk(f.inicio) > k) return false;
+  if (f.fim && mk(f.fim) < k) return false;
+  return true;
+}
+const casaFixo = (l, f) => l.cat === f.cat && f.n && l.n.indexOf(f.n) >= 0;
+const mesDo = l => l.cat === CAT.cartao ? l.mesVenc : l.mes;
+function fixoDoLanc(S, l){ return S.fixos.find(f => casaFixo(l, f)) || null; }
+function ultimoPago(S, f){
+  const pagos = S.lanc.filter(l => casaFixo(l, f) && l.data <= S.hoje && l.va > 0).sort((a, b) => b.data - a.data);
+  return pagos.length ? pagos[0] : null;
+}
+
+/* ---------- números de um mês (seção 2) ---------- */
+function mesNumeros(S, k){
+  const L = S.lanc;
+  const doMes = c => L.filter(l => l.cat === c && l.mes === k);
+  const entradasL = doMes(CAT.entrada);
+  const r = {
+    k,
+    entradas: soma(entradasL, l => l.va),
+    entradasFixas: soma(entradasL.filter(l => l.nat === "fixa"), l => l.va),
+    saidas: soma(doMes(CAT.saida), l => l.va),
+    diarios: soma(doMes(CAT.diario), l => l.va),
+    cartao: soma(L.filter(l => l.cat === CAT.cartao && l.mesVenc === k), l => l.va),
+    economias: soma(doMes(CAT.economia), l => l.va),
+  };
+  const kHoje = mk(S.hoje);
+  r.aberto = (k === kHoje);
+  r.diasRestantes = r.aberto ? diasNoMes(k) - S.hoje.getDate() : 0;
+  r.mediaDiaria = mediaDiaria(S);
+  r.prevDiario = r.aberto ? r2(r.mediaDiaria * r.diasRestantes) : 0;
+  r.custoVida = r2(r.saidas + r.diarios + r.cartao + r.prevDiario);
+  r.performance = r2(r.entradas - (r.custoVida + r.economias));
+  r.economizadoPct = r.entradasFixas > 0 ? r.economias / r.entradasFixas : null;
+  r.meta = r2(r.entradasFixas * META_ECON);
+  r.faltaMeta = r2(Math.max(0, r.meta - r.economias));
+  return r;
+}
+
+function mesesComDados(S){
+  const ks = new Set();
+  S.lanc.forEach(l => { if (l.cat === CAT.cartao) { if (l.mesVenc) ks.add(l.mesVenc); } else ks.add(l.mes); });
+  return [...ks].sort();
+}
+function mesesFechados(S){
+  const kh = mk(S.hoje); const todos = mesesComDados(S).filter(k => k <= kh);
+  if (!todos.length) return [];
+  const out = []; for (let k = todos[0]; k < kh; k = addM(k, 1)) out.push(k);
+  return out;
+}
+function mediaDiaria(S){
+  // média histórica = Diários dos meses fechados ÷ dias desses meses (meses sem diário entram com zero)
+  const ks = mesesFechados(S).filter(k => S.lanc.some(l => l.mes === k && l.cat !== CAT.cartao));
+  if (ks.length){
+    const tot = soma(S.lanc.filter(l => l.cat === CAT.diario && ks.includes(l.mes)), l => l.va);
+    const dias = ks.reduce((a, k) => a + diasNoMes(k), 0);
+    return dias ? tot / dias : 0;
+  }
+  const kh = mk(S.hoje);
+  const tot = soma(S.lanc.filter(l => l.cat === CAT.diario && l.mes === kh), l => l.va);
+  return S.hoje.getDate() ? tot / S.hoje.getDate() : 0;
+}
+
+/* ---------- faturas ---------- */
+function eAvulso(S, l){ return l.cat === CAT.cartao && !(l.totalParcelas > 1) && !fixoDoLanc(S, l); }
+function faturasVencidas(S){
+  const ks = [...new Set(S.lanc.filter(l => l.cat === CAT.cartao && l.venc && l.venc <= S.hoje).map(l => l.mesVenc))].sort();
+  return ks.map(k => {
+    const ls = S.lanc.filter(l => l.cat === CAT.cartao && l.mesVenc === k);
+    return { k, total: soma(ls, l => l.va), avulso: soma(ls.filter(l => eAvulso(S, l)), l => l.va),
+      parcelas: soma(ls.filter(l => l.totalParcelas > 1), l => l.va), fixos: soma(ls.filter(l => fixoDoLanc(S, l)), l => l.va), n: ls.length };
+  });
+}
+function mediaAvulso3(S){
+  const fv = faturasVencidas(S).slice(-3);
+  return { valor: fv.length ? r2(soma(fv, f => f.avulso) / fv.length) : 0, base: fv };
+}
+function cartaoPrincipal(S){ return S.cartoes[0] || { nome: "Cartão", fech: 29, fechFev: 28, venc: 8 }; }
+function mesFaturaAberta(S){ return mk(vencimentoDe(S.hoje, cartaoPrincipal(S))); }
+
+function faturaAtual(S){
+  const c = cartaoPrincipal(S), k = mesFaturaAberta(S);
+  const ls = S.lanc.filter(l => l.cat === CAT.cartao && l.mesVenc === k);
+  const fixosItens = [];
+  S.fixos.filter(f => f.cat === CAT.cartao && fixoAtivoEm(f, k)).forEach(f => {
+    const lf = ls.filter(l => casaFixo(l, f));
+    if (lf.length) fixosItens.push({ desc: f.desc, valor: soma(lf, l => l.va), nota: "lançado" });
+    else { const up = f.variavel ? ultimoPago(S, f) : null;
+      fixosItens.push({ desc: f.desc, valor: up ? up.va : f.valor, nota: f.variavel ? (up ? "último pago" : "valor de referência") : "fixo do mês, ainda sem lançamento" }); }
+  });
+  const parc = ls.filter(l => l.totalParcelas > 1).map(l => ({ desc: l.desc, valor: l.va, nota: "parcela " + l.parcela + "/" + l.totalParcelas }));
+  const avul = ls.filter(l => eAvulso(S, l)).sort((a, b) => b.data - a.data);
+  const r = { k, venc: new Date(+k.slice(0,4), +k.slice(5)-1, c.venc), fechamento: fechamentoDaFatura(k, c), cartao: c,
+    fixos: fixosItens, parcelas: parc, avulsos: avul,
+    tFixos: soma(fixosItens, x => x.valor), tParc: soma(parc, x => x.valor), tAvul: soma(avul, l => l.va) };
+  r.total = r2(r.tFixos + r.tParc + r.tAvul);
+  return r;
+}
+
+/* ---------- previsão de um mês: CERTO / APROXIMADO / ESTIMADO ---------- */
+function previsaoMes(S, k){
+  const it = { entrada: [], saida: [], cartao: [], diario: [], economia: [] };
+  const add = (cat, tipo, desc, valor, nota, extra) => it[cat].push(Object.assign({ tipo, desc, valor: r2(valor), nota: nota || "" }, extra || {}));
+  const usados = new Set();
+
+  // fixos (Entrada, Saída, Cartão) respeitando Início/Fim/Ativo e Valor variável
+  S.fixos.filter(f => [CAT.entrada, CAT.saida, CAT.cartao].includes(f.cat) && fixoAtivoEm(f, k)).forEach(f => {
+    const lf = S.lanc.filter(l => casaFixo(l, f) && mesDo(l) === k);
+    lf.forEach(l => usados.add(l));
+    const extra = { nat: f.nat, fixo: true, dia: f.cat === CAT.cartao ? cartaoPrincipal(S).venc : (lf.length ? lf[0].data.getDate() : (f.dia || 1)) };
+    if (lf.length) add(f.cat, "certo", f.desc, soma(lf, l => l.va), "já lançado", extra);
+    else if (!f.variavel) add(f.cat, "certo", f.desc, f.valor, "fixo", extra);
+    else { const up = ultimoPago(S, f);
+      add(f.cat, "aprox", f.desc, up ? up.va : f.valor, up ? "último pago em " + fmtD(up.data) : "sem pagamento anterior — valor de referência", extra); }
+  });
+
+  // lançamentos já registrados no mês que não são fixos
+  S.lanc.filter(l => !usados.has(l) && mesDo(l) === k).forEach(l => {
+    const D0 = { dia: l.cat === CAT.cartao ? (l.venc ? l.venc.getDate() : cartaoPrincipal(S).venc) : l.data.getDate() };
+    if (l.cat === CAT.entrada) add("entrada", "certo", l.desc, l.va, "já lançado", Object.assign({ nat: l.nat }, D0));
+    else if (l.cat === CAT.saida) add("saida", "certo", l.desc, l.va, "já lançado", D0);
+    else if (l.cat === CAT.cartao && l.totalParcelas > 1) add("cartao", "certo", l.desc, l.va, "parcela " + l.parcela + "/" + l.totalParcelas, Object.assign({ parcela: l.parcela, totalParcelas: l.totalParcelas }, D0));
+    else if (l.cat === CAT.cartao) add("cartao", "certo", l.desc, l.va, "avulso já registrado", Object.assign({ avulso: true }, D0));
+    else if (l.cat === CAT.diario) add("diario", "certo", l.desc, l.va, "já lançado", D0);
+    else if (l.cat === CAT.economia) add("economia", "certo", l.desc, l.va, "já lançado", D0);
+  });
+
+  // ESTIMADO — cartão avulso: média do avulso das últimas 3 faturas, descontado o que já foi registrado
+  const c = cartaoPrincipal(S);
+  const fechou = fechamentoDaFatura(k, c) < S.hoje;
+  const m3 = mediaAvulso3(S);
+  const avulsoReg = soma(it.cartao.filter(x => x.avulso), x => x.valor);
+  if (!fechou && m3.base.length) {
+    const resto = Math.max(0, m3.valor - avulsoReg);
+    if (resto > 0) add("cartao", "estim", "Cartão avulso", resto,
+      "média do avulso das últimas " + m3.base.length + " faturas (" + fmt(m3.valor) + ")" + (avulsoReg > 0 ? " − já registrado (" + fmt(avulsoReg) + ")" : ""), { dia: c.venc });
+  }
+
+  // ESTIMADO — diários: média histórica × dias do mês (descontado o já lançado)
+  const md = mediaDiaria(S), dias = diasNoMes(k);
+  const diaReg = soma(it.diario, x => x.valor);
+  const estD = Math.max(0, md * dias - diaReg);
+  if (estD > 0) add("diario", "estim", "Diários", estD, "média " + fmt(md) + "/dia × " + dias + " dias" + (diaReg > 0 ? " − já lançado (" + fmt(diaReg) + ")" : ""), { dia: "spread" });
+
+  // ESTIMADO — economia: meta mínima de 20% das entradas fixas previstas
+  const entFix = soma(it.entrada.filter(x => x.nat === "fixa"), x => x.valor);
+  const ecoReg = soma(it.economia, x => x.valor);
+  const meta = r2(entFix * META_ECON);
+  if (meta - ecoReg > 0) add("economia", "estim", "Economia (meta mínima)", meta - ecoReg, "20% × entradas fixas previstas (" + fmt(entFix) + ")" + (ecoReg > 0 ? " − já lançado" : ""), { dia: (it.entrada.filter(x => x.nat === "fixa").sort((x, y) => y.valor - x.valor)[0] || { dia: 1 }).dia });
+
+  const tot = cat => ({
+    certo: soma(it[cat].filter(x => x.tipo === "certo"), x => x.valor),
+    aprox: soma(it[cat].filter(x => x.tipo === "aprox"), x => x.valor),
+    estim: soma(it[cat].filter(x => x.tipo === "estim"), x => x.valor),
+  });
+  const T = {}; Object.keys(it).forEach(cat => { const t = tot(cat); t.total = r2(t.certo + t.aprox + t.estim); T[cat] = t; });
+
+  const gastos = r2(T.saida.total + T.cartao.total + T.diario.total);
+  const entradas = T.entrada.total;
+  const pct = entradas > 0 ? gastos / entradas : (gastos > 0 ? Infinity : 0);
+  const nivel = pct > ALERTA_CRITICO ? "crit" : (pct >= ALERTA_ATENCAO ? "warn" : "ok");
+  const saldo = r2(entradas - gastos - T.economia.total);
+  const geral = ["certo","aprox","estim"].reduce((o, t) => (o[t] = r2(T.entrada[t] - T.saida[t] - T.cartao[t] - T.diario[t] - T.economia[t]), o), {});
+  return { k, itens: it, T, gastos, entradas, pct, nivel, saldo, entradasFixas: entFix, meta, geral };
+}
+
+/* ---------- parcelamentos em andamento ---------- */
+function parcelamentos(S){
+  const g = {};
+  S.lanc.filter(l => l.cat === CAT.cartao && l.totalParcelas > 1).forEach(l => {
+    const key = l.n + "|" + (l.data ? l.data.getTime() : "") + "|" + l.totalParcelas;
+    (g[key] = g[key] || { desc: l.desc, data: l.data, total: l.totalParcelas, ls: [] }).ls.push(l);
+  });
+  const kh = mesFaturaAberta(S);
+  return Object.values(g).map(p => {
+    p.ls.sort((a, b) => a.parcela - b.parcela);
+    const ult = p.ls[p.ls.length-1];
+    p.ultimoMes = ult.mesVenc; p.valorParcela = ult.va;
+    p.restantes = p.ls.filter(l => l.mesVenc >= kh).length;
+    return p;
+  }).filter(p => p.ultimoMes >= kh).sort((a, b) => a.ultimoMes.localeCompare(b.ultimoMes));
+}
+
+/* ---------- formatação ---------- */
+const NF = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function fmt(v){ return NF.format(r2(v || 0) + 0).replace(/ /g, " "); }
+function fmtD(d){ return d ? String(d.getDate()).padStart(2,"0") + "/" + String(d.getMonth()+1).padStart(2,"0") + "/" + d.getFullYear() : "—"; }
+function fmtP(p){ return p == null || !isFinite(p) ? "—" : (p*100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%"; }
+
+/* ---------- pendências e tolerância ---------- */
+function verificacoes(S){
+  const k = mk(S.hoje), out = [];
+  S.fixos.filter(f => f.cat !== CAT.cartao && fixoAtivoEm(f, k) && f.dia && f.dia <= S.hoje.getDate()).forEach(f => {
+    if (!S.lanc.some(l => casaFixo(l, f) && l.mes === k)) out.push({ tipo: "pendente", txt: f.desc + " — cobrança dia " + f.dia + ", sem lançamento em " + rotMes(k) });
+  });
+  S.fixos.filter(f => f.variavel && f.tol > 0).forEach(f => {
+    const ps = S.lanc.filter(l => casaFixo(l, f) && l.va > 0 && l.data <= S.hoje).sort((a, b) => b.data - a.data);
+    if (ps.length >= 2 && mesDo(ps[0]) === (f.cat === CAT.cartao ? mesFaturaAberta(S) : k)) {
+      const v = (ps[0].va - ps[1].va) / ps[1].va;
+      if (Math.abs(v) * 100 > f.tol) out.push({ tipo: "tolerancia", txt: f.desc + ": " + fmt(ps[1].va) + " → " + fmt(ps[0].va) + " (" + (v > 0 ? "+" : "") + fmtP(v) + "; tolerância " + f.tol + "%)" });
+    }
+  });
+  return out;
+}
+
+/* ============================================================
+   SALDO EM CONTA DIA A DIA + SIMULAÇÃO (só memória, nunca escreve na planilha)
+   ============================================================ */
+/* fluxo de um lançamento na conta: entrada soma; saída, diário e economia tiram; cartão tira no vencimento */
+function fluxoConta(l){ return l.cat === CAT.entrada ? l.va : -l.va; }
+function dataConta(l){ return l.cat === CAT.cartao ? l.venc : l.data; }
+
+/* âncora: última conciliação "Saldo inicial" ou "Conta" até hoje */
+function ancoraSaldo(S){
+  const bases = S.conc.filter(c => (c.tipo === "saldo inicial" || c.tipo === "conta") && c.data && c.data <= S.hoje).sort((a, b) => b.data - a.data);
+  return bases.length ? bases[0] : null;
+}
+/* saldo real ao fim do dia `d` (d ≤ hoje), andando para frente ou para trás a partir da âncora */
+function saldoEm(S, anc, d){
+  let s = anc.real;
+  S.lanc.forEach(l => {
+    const dl = dataConta(l); if (!dl || dl > S.hoje) return;
+    if (d >= anc.data) { if (dl > anc.data && dl <= d) s += fluxoConta(l); }
+    else { if (dl > d && dl <= anc.data) s -= fluxoConta(l); }
+  });
+  return r2(s);
+}
+function saldoConta(S){ const a = ancoraSaldo(S); return a ? { base: a, valor: saldoEm(S, a, S.hoje) } : null; }
+
+/* eventos que ainda vão mexer na conta num mês (no mês aberto, só depois de hoje) */
+function eventosMes(S, k){
+  const kh = mk(S.hoje), nd = diasNoMes(k), ev = [];
+  const push = (dia, valor, desc, tipo) => { if (valor) ev.push({ dia: Math.min(nd, Math.max(1, dia)), valor: valor, desc, tipo }); };
+  if (k < kh) return ev;
+  if (k === kh) {
+    const hd = S.hoje.getDate(), amanha = Math.min(nd, hd + 1);
+    if (hd >= nd) return ev;
+    S.fixos.filter(f => (f.cat === CAT.entrada || f.cat === CAT.saida) && fixoAtivoEm(f, k)).forEach(f => {
+      if (S.lanc.some(l => casaFixo(l, f) && l.mes === k)) return;
+      const up = f.variavel ? ultimoPago(S, f) : null, v = up ? up.va : f.valor;
+      push(Math.max(f.dia || amanha, amanha), f.cat === CAT.entrada ? v : -v, f.desc + (f.dia && f.dia <= hd ? " (atrasado)" : ""), f.variavel ? "aprox" : "certo");
+    });
+    S.lanc.filter(l => l.cat !== CAT.cartao && l.mes === k && l.data > S.hoje).forEach(l => push(l.data.getDate(), fluxoConta(l), l.desc, "certo"));
+    const c = cartaoPrincipal(S);
+    if (c.venc > hd) { const p = previsaoMes(S, k); push(c.venc, -p.T.cartao.total, "Fatura " + c.nome, "certo"); }
+    const md = mediaDiaria(S);
+    for (let d = amanha; d <= nd; d++) push(d, -md, "Diário estimado", "estim");
+    return ev;
+  }
+  const p = previsaoMes(S, k);
+  ["entrada", "saida", "cartao", "diario", "economia"].forEach(cat => p.itens[cat].forEach(x => {
+    const v = cat === "entrada" ? x.valor : -x.valor;
+    if (x.dia === "spread") { for (let d = 1; d <= nd; d++) push(d, v / nd, x.desc, x.tipo); }
+    else push(cat === "cartao" ? cartaoPrincipal(S).venc : (x.dia || 1), v, x.desc + (cat === "cartao" ? " (fatura)" : ""), x.tipo);
+  }));
+  return ev;
+}
+
+/* ---------- simulação: expande itens em parcelas datadas ---------- */
+function expandeSim(S, sims){
+  const c = cartaoPrincipal(S), kh = mk(S.hoje);
+  return (sims || []).map(s => {
+    const n = Math.min(120, Math.max(1, Math.round(parseNum(s.parcelas) || 1)));
+    const v = parseNum(s.valor);
+    const total = r2(s.modo === "parcela" ? v * n : v);
+    const parc = Math.floor(total / n * 100) / 100, ult = r2(total - parc * (n - 1));
+    let d = parseData(s.data) || S.hoje; if (d < S.hoje) d = S.hoje;
+    const cartao = s.tipo === "saida" && s.forma === "cartao";
+    const v1 = cartao ? vencimentoDe(d, c) : null;
+    const k0 = cartao ? mk(v1) : mk(d), dia = cartao ? c.venc : d.getDate();
+    const parcelas = [];
+    for (let i = 0; i < n; i++) {
+      const val = i === n - 1 ? ult : parc, k = addM(k0 < kh ? kh : k0, i);
+      parcelas.push({ k, dia: Math.min(dia, diasNoMes(k)), valor: s.tipo === "entrada" ? val : -val, cartao, i: i + 1 });
+    }
+    return { s, n, total, parcela: r2(parc), ultima: ult, parcelas, cartao, data: d, primeiroVenc: v1, cartaoInfo: c };
+  });
+}
+
+/* ---------- projeção dia a dia (base e simulada) ---------- */
+function simular(D, sims, opts){
+  const S = prepara(D), kh = mk(S.hoje), hd = S.hoje.getDate();
+  const ex = expandeSim(S, sims);
+  let fim = addM(kh, ((opts && opts.meses) || 12) - 1);
+  ex.forEach(e => e.parcelas.forEach(p => { if (p.k > fim) fim = p.k; }));
+  const teto = addM(kh, 35); if (fim > teto) fim = teto;
+  const anc = ancoraSaldo(S), conhecido = !!anc;
+  let sB = conhecido ? saldoEm(S, anc, S.hoje) : 0, sS = sB;
+  const linhas = [];
+  for (let k = kh; k <= fim; k = addM(k, 1)) {
+    const nd = diasNoMes(k), [y, m] = k.split("-").map(Number);
+    const ev = eventosMes(S, k);
+    const evSim = []; ex.forEach(e => e.parcelas.forEach(p => { if (p.k === k) evSim.push({ dia: p.dia, valor: p.valor, desc: (e.s.desc || "Simulado") + (e.n > 1 ? " " + p.i + "/" + e.n : ""), cartao: p.cartao }); }));
+    const dias = [];
+    for (let d = 1; d <= nd; d++) {
+      const evD = ev.filter(x => x.dia === d), simD = evSim.filter(x => x.dia === d);
+      let base, sim, real = false;
+      if (k === kh && d <= hd) {
+        if (conhecido) { base = saldoEm(S, anc, new Date(y, m-1, d)); real = true; }
+        else base = d === hd ? 0 : null;
+        sim = base;
+        if (d === hd && simD.length) { sS = r2(sS + soma(simD, x => x.valor)); sim = sS; }
+      } else {
+        sB = r2(sB + soma(evD, x => x.valor)); sS = r2(sS + soma(evD, x => x.valor) + soma(simD, x => x.valor));
+        base = sB; sim = sS;
+      }
+      dias.push({ d, base, sim, real, futuro: !(k === kh && d < hd), ev: evD.filter(x => x.tipo !== "estim" || x.desc !== "Diário estimado"), evSim: simD });
+    }
+    const v = dias.filter(x => x.base !== null && x.futuro);
+    const mn = key => v.reduce((a, x) => x[key] < a[key] ? x : a, v[0]);
+    const r = { k, aberto: k === kh, dias,
+      fimBase: dias[nd-1].base, fimSim: dias[nd-1].sim,
+      minBase: v.length ? mn("base") : null, minSim: v.length ? mn("sim") : null,
+      negBase: v.filter(x => x.base < 0).length, negSim: v.filter(x => x.sim < 0).length,
+      delta: soma(evSim, x => x.valor), dCar: soma(evSim.filter(x => x.cartao), x => -x.valor),
+      dEnt: soma(evSim.filter(x => x.valor > 0), x => x.valor), dSai: soma(evSim.filter(x => x.valor < 0 && !x.cartao), x => -x.valor) };
+    if (k === kh) { const n = mesNumeros(S, k); Object.assign(r, { perf: n.performance, entradasFixas: n.entradasFixas, economia: n.economias }); }
+    else {
+      const p = previsaoMes(S, k);
+      Object.assign(r, { perf: p.saldo, entradas: p.entradas, entradasFixas: p.entradasFixas, gastos: p.gastos, pct: p.pct, nivel: p.nivel, economia: p.T.economia.total, cartao: p.T.cartao.total });
+      r.gastosSim = r2(p.gastos + r.dSai + r.dCar); r.entradasSim = r2(p.entradas + r.dEnt);
+      r.pctSim = r.entradasSim > 0 ? r.gastosSim / r.entradasSim : (r.gastosSim > 0 ? Infinity : 0);
+      r.nivelSim = r.pctSim > ALERTA_CRITICO ? "crit" : (r.pctSim >= ALERTA_ATENCAO ? "warn" : "ok");
+      r.cartaoSim = r2(p.T.cartao.total + r.dCar);
+    }
+    r.perfSim = r2(r.perf + r.delta);
+    linhas.push(r);
+  }
+  return { S, kh, ex, linhas, conhecido, ancora: anc, saldoHoje: conhecido ? saldoEm(S, anc, S.hoje) : null,
+    folga: limiarFolga(S), observacoes: observacoes(S, ex, linhas, conhecido) };
+}
+/* faixa "folga": saldo acima de 10% das entradas fixas mensais = verde */
+function limiarFolga(S){
+  const ef = S.fixos.filter(f => f.cat === CAT.entrada && f.nat === "fixa" && fixoAtivoEm(f, mk(S.hoje))).reduce((a, f) => a + f.valor, 0);
+  return r2(ef * 0.10);
+}
+
+function observacoes(S, ex, L, conhecido){
+  const out = [], add = (nivel, txt) => out.push({ nivel, txt });
+  if (!ex.length) return out;
+  const fut = L.filter(r => !r.aberto);
+  const dd = (r, x) => String(x.d).padStart(2, "0") + "/" + r.k.slice(5) + "/" + r.k.slice(0, 4);
+  const totSai = soma(ex.filter(e => e.s.tipo === "saida"), e => e.total);
+  const totEnt = soma(ex.filter(e => e.s.tipo === "entrada"), e => e.total);
+  const afet = L.filter(r => r.delta !== 0);
+  add("info", "Simulação: " + [totSai ? fmt(totSai) + " em saídas" : "", totEnt ? fmt(totEnt) + " em entradas" : ""].filter(Boolean).join(" e ") +
+    (afet.length ? ", de " + rotMes(afet[0].k) + (afet.length > 1 ? " a " + rotMes(afet[afet.length-1].k) : "") + "." : "."));
+
+  // saldo em conta, dia a dia
+  const primeiroNeg = (() => { for (const r of L) { const x = r.dias.find(x => x.sim !== null && x.sim < 0 && !(x.base < 0)); if (x) return { r, x }; } return null; })();
+  const piorS = L.reduce((a, r) => (r.minSim && (!a || r.minSim.sim < a.x.sim)) ? { r, x: r.minSim } : a, null);
+  const piorB = L.reduce((a, r) => (r.minBase && (!a || r.minBase.base < a.x.base)) ? { r, x: r.minBase } : a, null);
+  const diasNeg = L.reduce((a, r) => a + r.negSim, 0), diasNegB = L.reduce((a, r) => a + r.negBase, 0);
+  if (!conhecido) add("warn", "A planilha não tem conciliação de \"Saldo inicial\" ou \"Conta\": o saldo abaixo parte de zero hoje e mostra só o efeito acumulado.");
+  if (primeiroNeg) {
+    add("crit", "A conta fica negativa em " + dd(primeiroNeg.r, primeiroNeg.x) + (primeiroNeg.x.ev.length ? " (dia de " + primeiroNeg.x.ev.map(e => e.desc).slice(0, 2).join(", ") + ")" : "") +
+      ". São " + diasNeg + " dias no vermelho no período" + (diasNegB ? " (sem a simulação: " + diasNegB + ")" : "") + ". Pior saldo: " + fmt(piorS.x.sim) + " em " + dd(piorS.r, piorS.x) + ".");
+    const res = reservaAcumulada(S);
+    if (res > 0 && piorS.x.sim < 0) add("warn", "Cobrir o pior dia com a reserva consome " + fmtP(-piorS.x.sim / res) + " dela (" + fmt(-piorS.x.sim) + " de " + fmt(res) + ").");
+  } else if (diasNegB) add("warn", "A conta já fica negativa sem a simulação (" + diasNegB + " dias). A simulação não cria dias novos no vermelho; pior saldo vai para " + fmt(piorS.x.sim) + " em " + dd(piorS.r, piorS.x) + " (antes " + fmt(piorB.x.base) + ").");
+  else if (piorS) add("ok", "A conta não fica negativa em nenhum dia. Menor saldo: " + fmt(piorS.x.sim) + " em " + dd(piorS.r, piorS.x) + " (antes " + fmt(piorB.x.base) + " em " + dd(piorB.r, piorB.x) + ").");
+
+  // performance
+  const viraNeg = L.filter(r => r.perf >= 0 && r.perfSim < 0);
+  const minP = L.reduce((a, r) => r.perfSim < a.perfSim ? r : a, L[0]);
+  if (viraNeg.length) add("crit", "Performance fica negativa em " + viraNeg.map(r => rotMes(r.k)).join(", ") + ". Pior: " + fmt(minP.perfSim) + " em " + rotMes(minP.k) + " (antes " + fmt(minP.perf) + ").");
+  else add(minP.perfSim < 0 ? "warn" : "ok", "Pior performance do período: " + fmt(minP.perfSim) + " em " + rotMes(minP.k) + " (antes " + fmt(minP.perf) + ").");
+  const medB = L.reduce((a, r) => a + r.perf, 0) / L.length, medS = L.reduce((a, r) => a + r.perfSim, 0) / L.length;
+  add("info", "Performance média em " + L.length + " meses: " + fmt(medB) + " → " + fmt(medS) + ".");
+
+  // alerta 80%
+  const piora = fut.filter(r => r.nivelSim !== r.nivel && (r.nivelSim === "crit" || (r.nivelSim === "warn" && r.nivel === "ok")));
+  if (piora.length) add(piora.some(r => r.nivelSim === "crit") ? "crit" : "warn", "Gastos ÷ entradas muda de faixa em " + piora.map(r => rotMes(r.k) + " (" + fmtP(r.pct) + " → " + fmtP(r.pctSim) + ")").join(", ") + ".");
+
+  // economia como amortecedor
+  const furo = fut.find(r => r.perfSim < 0 && r.perf >= 0);
+  if (furo) {
+    const falta = -furo.perfSim;
+    if (falta <= furo.economia && furo.entradasFixas > 0)
+      add("warn", "Em " + rotMes(furo.k) + " o mês só fecha tirando " + fmt(falta) + " dos " + fmt(furo.economia) + " previstos para a reserva. O Economizado % cairia para " + fmtP((furo.economia - falta) / furo.entradasFixas) + ", abaixo da faixa de 20%.");
+    else add("crit", "Em " + rotMes(furo.k) + " nem zerar a economia cobre o buraco de " + fmt(falta) + ".");
+  }
+
+  // peso das parcelas
+  const ef = (fut[0] || L[0]).entradasFixas;
+  ex.filter(e => e.s.tipo === "saida" && e.n > 1).forEach(e => {
+    if (ef > 0) add(e.parcela / ef > 0.10 ? "warn" : "info", (e.s.desc || "Parcelamento") + ": " + e.n + "x de " + fmt(e.parcela) + " = " + fmtP(e.parcela / ef) + " das entradas fixas até " + rotMes(e.parcelas[e.n-1].k) + ".");
+  });
+  const exist = parcelamentos(S);
+  let pico = null;
+  L.forEach(r => {
+    const a = exist.filter(p => p.ultimoMes >= r.k).length;
+    const b = ex.filter(e => e.cartao && e.n > 1 && e.parcelas.some(p => p.k === r.k)).length;
+    if (b && (!pico || a + b > pico.n)) pico = { k: r.k, n: a + b };
+  });
+  if (pico && pico.n >= 3) add("warn", "Em " + rotMes(pico.k) + " o cartão teria " + pico.n + " parcelamentos rodando ao mesmo tempo.");
+
+  // fatura
+  const fv = faturasVencidas(S).slice(-3), comCar = fut.filter(r => r.dCar > 0);
+  if (comCar.length && fv.length) {
+    const med = soma(fv, f => f.total) / fv.length;
+    const mx = comCar.reduce((a, r) => r.cartaoSim > a.cartaoSim ? r : a, comCar[0]);
+    add(mx.cartaoSim > med * 1.3 ? "warn" : "info", "Maior fatura simulada: " + fmt(mx.cartaoSim) + " em " + rotMes(mx.k) + " (" + (mx.cartaoSim >= med ? "+" : "") + fmtP(mx.cartaoSim / med - 1) + " sobre a média das últimas " + fv.length + ", " + fmt(med) + ").");
+  }
+
+  // corte do cartão
+  ex.filter(e => e.cartao).forEach(e => {
+    const c = e.cartaoInfo, fc = new Date(e.data.getFullYear(), e.data.getMonth(), e.data.getMonth() === 1 ? c.fechFev : c.fech);
+    const nome = e.s.desc || "Compra no cartão";
+    if (e.data > fc) add("info", nome + ": comprando depois do fechamento de " + fmtD(fc) + ", a 1ª parcela só vence em " + fmtD(e.primeiroVenc) + ".");
+    else { const dep = new Date(fc.getFullYear(), fc.getMonth(), fc.getDate() + 1);
+      add("info", nome + ": 1ª parcela vence em " + fmtD(e.primeiroVenc) + ". Comprando a partir de " + fmtD(dep) + " ela passa para " + fmtD(vencimentoDe(dep, c)) + "."); }
+  });
+  if (ex.some(e => e.s.tipo === "entrada")) add("info", "Entradas simuladas contam como variáveis: não mudam a meta de economia.");
+  if (ex.some(e => e.n > 1 && e.s.tipo === "saida")) add("info", "O painel não calcula juros. Se houver juros, simule com o valor total cobrado.");
+  return out;
+}
+function reservaAcumulada(S){
+  return r2(soma(S.conc.filter(c => c.tipo === "reserva inicial"), c => c.real) + soma(S.lanc.filter(l => l.cat === CAT.economia && l.data <= S.hoje), l => l.va));
+}
+
+/* ---------- tudo ---------- */
+function calcular(D){
+  const S = prepara(D);
+  const kh = mk(S.hoje), kProx = addM(kh, 1);
+  const fechados = mesesFechados(S);
+  const meses = fechados.concat([kh]);
+  const porMes = meses.map(k => mesNumeros(S, k));
+  const atual = porMes[porMes.length-1];
+  const prox = previsaoMes(S, kProx);
+  const fat = faturaAtual(S);
+  const parc = parcelamentos(S);
+  let ultimo = fat.k; parc.forEach(p => { if (p.ultimoMes > ultimo) ultimo = p.ultimoMes; });
+  const fim = [addM(fat.k, 5), addM(ultimo, 1)].sort().pop();
+  const prevFaturas = [];
+  for (let k = fat.k; k <= fim; k = addM(k, 1)) {
+    const p = previsaoMes(S, k);
+    prevFaturas.push({ k, T: p.T.cartao, itens: p.itens.cartao, terminam: parc.filter(x => x.ultimoMes === k), aberta: k === fat.k });
+  }
+  const reservaInicial = soma(S.conc.filter(c => c.tipo === "reserva inicial"), c => c.real);
+  const ecoTotal = soma(S.lanc.filter(l => l.cat === CAT.economia && l.data <= S.hoje), l => l.va);
+  const ultimasCompras = (function(){
+    const vistos = new Set(), out = [];
+    S.lanc.filter(l => (l.cat === CAT.diario || l.cat === CAT.cartao) && !fixoDoLanc(S, l))
+      .sort((a, b) => (b.data - a.data) || (parseNum(b.id) - parseNum(a.id)))
+      .forEach(l => {
+        if (l.totalParcelas > 1) { const key = l.n + "|" + l.data.getTime(); if (vistos.has(key)) return; vistos.add(key); }
+        out.push(l);
+      });
+    return out.slice(0, 12);
+  })();
+  return { S, kh, kProx, porMes, atual, prox, fat, parc, prevFaturas, faturasVencidas: faturasVencidas(S), m3: mediaAvulso3(S),
+    reservaInicial, ecoTotal, reservaAcumulada: r2(reservaInicial + ecoTotal), ultimasCompras, verif: verificacoes(S) };
+}
+
+return { calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
+})();
+
+/* ============================================================
+   RENDERIZAÇÃO
+   ============================================================ */
+if (typeof document !== "undefined") (function(){
+const { fmt, fmtD, fmtP, rotMes, rotMesL } = T;
+const R = T.calcular(DADOS);
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const cls = v => v > 0.004 ? "pos" : (v < -0.004 ? "neg" : "");
+const kv = (k, v, extra) => `<div class="kv ${extra||""}"><span class="k">${k}</span><span class="num">${v}</span></div>`;
+const tri = t => `<div class="tri"><div class="c"><span>Certo</span><b>${fmt(t.certo)}</b></div><div class="a"><span>Aproximado</span><b>${fmt(t.aprox)}</b></div><div class="e"><span>Estimado</span><b>${fmt(t.estim)}</b></div></div>`;
+const itensHtml = arr => arr.length ? arr.map(x => `<div class="kv"><span class="k"><span class="pill ${x.tipo}">${x.tipo === "aprox" ? "aprox." : x.tipo === "estim" ? "estim." : "certo"}</span> ${esc(x.desc)}<br><small class="mut">${esc(x.nota)}</small></span><span class="num">${fmt(x.valor)}</span></div>`).join("") : `<div class="empty">Nada previsto.</div>`;
+
+/* cabeçalho + termômetro */
+const P = R.prox;
+$("hd-sub").textContent = "Referência " + fmtD(R.S.hoje) + " · mês aberto: " + rotMesL(R.kh);
+const cor = P.nivel === "crit" ? "var(--crit)" : P.nivel === "warn" ? "var(--warn)" : "var(--ok)";
+$("th-pct").textContent = fmtP(P.pct); $("th-pct").style.color = cor;
+$("th-lab").textContent = "gastos ÷ entradas · " + rotMes(R.kProx);
+const tube = $("tube"), MAXT = 1.2;
+[["80", .8], ["100", 1]].forEach(([t, v]) => { const d = document.createElement("div"); d.className = "tick"; d.style.bottom = (3 + (90 * v / MAXT)) + "px"; d.innerHTML = "<i>" + t + "</i>"; tube.appendChild(d); });
+$("th-bulb").style.background = cor; $("th-fill").style.background = `linear-gradient(0deg, ${cor}, ${cor})`;
+$("th-fill").style.height = "0px";
+requestAnimationFrame(() => setTimeout(() => { $("th-fill").style.height = Math.max(4, 90 * Math.min(isFinite(P.pct) ? P.pct : MAXT, MAXT) / MAXT) + "px"; }, 60));
+
+/* alerta 80% */
+const contaAlerta = `Gastos previstos ${fmt(P.gastos)} = saídas fixas ${fmt(P.T.saida.total)} + cartão previsto ${fmt(P.T.cartao.total)} + diários estimados ${fmt(P.T.diario.total)} · ÷ entradas previstas ${fmt(P.entradas)} = <b style="display:inline">${fmtP(P.pct)}</b>`;
+if (P.nivel !== "ok") {
+  const a = $("alerta"); a.classList.add("on", P.nivel);
+  $("al-t").textContent = P.nivel === "crit"
+    ? "Crítico: os gastos previstos de " + rotMesL(R.kProx) + " passam das entradas previstas. O mês fecha no negativo."
+    : "Atenção: os gastos previstos de " + rotMesL(R.kProx) + " passaram de 80% das entradas previstas.";
+  $("al-c").innerHTML = contaAlerta;
+}
+
+/* ---------- ABA PRINCIPAL ---------- */
+const A = R.atual;
+const forma = l => l.cat === "cartao" ? `<span class="pill cartao">cartão</span>` : `<span class="pill">débito/Pix</span>`;
+const nomeCat = { cartao: "Cartão", diario: "Diário" };
+$("tab-principal").innerHTML = `
+<h2>Últimas compras</h2>
+<div class="card"><ul class="list">${R.ultimasCompras.length ? R.ultimasCompras.map(l => `
+  <li><span class="d">${esc(l.desc)}</span><span class="m">${fmtD(l.data)} · ${nomeCat[l.cat]} / ${esc(l.sub)} · ${forma(l)}${l.totalParcelas > 1 ? " · " + l.totalParcelas + "x de " + fmt(l.va) : ""}</span>
+  <span class="v ${l.va < 0 ? "pos" : ""}">${l.totalParcelas > 1 ? fmt(l.va * l.totalParcelas) : fmt(l.va)}</span></li>`).join("") : `<li class="empty">Sem compras registradas.</li>`}</ul></div>
+
+<h2>${rotMesL(R.kh)} — entradas e saídas</h2>
+<div class="grid g2">
+  <div class="card"><h3>Entradas</h3>
+    ${kv("Entradas fixas", fmt(A.entradasFixas))}
+    ${kv("Entradas variáveis", fmt(A.entradas - A.entradasFixas))}
+    ${kv("Entradas", fmt(A.entradas), "tot")}
+  </div>
+  <div class="card"><h3>Saídas</h3>
+    ${kv("Saídas fixas", fmt(A.saidas))}
+    ${kv("Diários", fmt(A.diarios))}
+    ${kv("Cartão do mês <small class='mut'>(fatura que vence em " + rotMes(R.kh) + ")</small>", fmt(A.cartao))}
+    ${A.aberto ? kv("Previsão de diário <small class='mut'>(" + A.diasRestantes + " dias restantes)</small>", fmt(A.prevDiario)) : ""}
+    ${kv("Custo de vida", fmt(A.custoVida), "tot")}
+    ${kv("Economias", fmt(A.economias))}
+  </div>
+</div>
+${R.verif.length ? `<div class="card" style="margin-top:14px;border-color:rgba(245,183,59,.35)"><h3 class="wrn">Conferir na planilha</h3>${R.verif.map(v => `<div class="kv"><span class="k">${v.tipo === "pendente" ? "Sem lançamento" : "Fora da tolerância"}</span><span style="text-align:right;font-size:13px">${esc(v.txt)}</span></div>`).join("")}</div>` : ""}
+
+<h2>Balanço geral do mês</h2>
+<div class="card">
+  <div class="big ${cls(A.performance)}">${fmt(A.performance)}</div>
+  <div class="mut" style="font-size:13px;margin-top:2px">Performance de ${rotMesL(R.kh)}${A.aberto ? " (mês aberto)" : ""}</div>
+  <div class="formula">Entradas ${fmt(A.entradas)}<br>− Custo de vida ${fmt(A.custoVida)} <span class="mut">(saídas ${fmt(A.saidas)} + diários ${fmt(A.diarios)} + cartão ${fmt(A.cartao)}${A.aberto ? " + prev. diário " + fmt(A.prevDiario) : ""})</span><br>− Economias ${fmt(A.economias)}<br>= ${fmt(A.performance)}</div>
+</div>
+
+<h2>Previsão de balanço — ${rotMesL(R.kProx)}</h2>
+<div class="card">
+  <div class="grid g3" style="gap:10px">
+    <div><div class="mut" style="font-size:12px">Entradas previstas</div><div class="big" style="font-size:22px">${fmt(P.entradas)}</div></div>
+    <div><div class="mut" style="font-size:12px">Gastos previstos</div><div class="big" style="font-size:22px">${fmt(P.gastos)}</div></div>
+    <div><div class="mut" style="font-size:12px">Saldo projetado</div><div class="big ${cls(P.saldo)}" style="font-size:22px">${fmt(P.saldo)}</div></div>
+  </div>
+  <div class="scroll" style="margin-top:12px"><table class="tbl">
+    <thead><tr><th></th><th>Certo</th><th>Aprox.</th><th>Estim.</th><th>Total</th></tr></thead>
+    <tbody>
+      ${[["Entradas", "entrada", 1], ["Saídas fixas", "saida", -1], ["Cartão", "cartao", -1], ["Diários", "diario", -1], ["Economia", "economia", -1]].map(([n, c, s]) => `<tr><td>${s < 0 ? "− " : "+ "}${n}</td><td data-l="Certo">${fmt(P.T[c].certo)}</td><td data-l="Aprox.">${fmt(P.T[c].aprox)}</td><td data-l="Estim.">${fmt(P.T[c].estim)}</td><td data-l="Total"><b>${fmt(P.T[c].total)}</b></td></tr>`).join("")}
+      <tr><td><b>= Saldo</b></td><td data-l="Certo" class="${cls(P.geral.certo)}">${fmt(P.geral.certo)}</td><td data-l="Aprox." class="${cls(P.geral.aprox)}">${fmt(P.geral.aprox)}</td><td data-l="Estim." class="${cls(P.geral.estim)}">${fmt(P.geral.estim)}</td><td data-l="Total" class="${cls(P.saldo)}"><b>${fmt(P.saldo)}</b></td></tr>
+    </tbody></table></div>
+  <div class="formula">${contaAlerta}<br>Saldo = entradas ${fmt(P.entradas)} − gastos ${fmt(P.gastos)} − economia ${fmt(P.T.economia.total)} = ${fmt(P.saldo)}</div>
+  <details><summary>Itens da previsão</summary>
+    <h3 style="margin-top:14px">Entradas</h3>${itensHtml(P.itens.entrada)}
+    <h3 style="margin-top:14px">Saídas fixas</h3>${itensHtml(P.itens.saida)}
+    <h3 style="margin-top:14px">Cartão</h3>${itensHtml(P.itens.cartao)}
+    <h3 style="margin-top:14px">Diários</h3>${itensHtml(P.itens.diario)}
+    <h3 style="margin-top:14px">Economia</h3>${itensHtml(P.itens.economia)}
+  </details>
+</div>`;
+
+/* ---------- ABA CARTÃO ---------- */
+const F = R.fat;
+const ultVencidas = R.faturasVencidas.slice(-6).reverse();
+$("tab-cartao").innerHTML = `
+<h2>Fatura atual</h2>
+<div class="cc-stage"><div class="cc" id="cc" role="button" tabindex="0" aria-label="Cartão: toque para virar">
+  <div class="face front">
+    <div class="row"><span class="nm">${esc(F.cartao.nome)}</span><span class="lbl">crédito</span></div>
+    <div class="chip"></div>
+    <div class="spacer"></div>
+    <div class="lbl">Fatura em aberto</div>
+    <div class="amt">${fmt(F.total)}</div>
+    <div class="row" style="margin-top:8px"><span class="lbl">Fecha ${fmtD(F.fechamento)}</span><span class="lbl">Vence ${fmtD(F.venc)}</span></div>
+  </div>
+  <div class="face back">
+    <div class="stripe"></div>
+    ${kv("Fixos de cartão", fmt(F.tFixos))}${kv("Parcelas", fmt(F.tParc))}${kv("Avulsos", fmt(F.tAvul))}
+    <div class="spacer"></div>
+    <div class="lbl" style="text-align:center">Fechamento dia ${F.cartao.fech} (fev. ${F.cartao.fechFev}) · vencimento dia ${F.cartao.venc}</div>
+  </div>
+</div></div>
+<div class="cc-hint">toque no cartão para ver a composição</div>
+
+<div class="card" style="margin-top:14px"><h3>Fatura de ${rotMesL(F.k)} — acumulado até ${fmtD(R.S.hoje)}</h3>
+  ${kv("Fixos de cartão", fmt(F.tFixos))}${kv("Parcelas", fmt(F.tParc))}${kv("Avulsos registrados", fmt(F.tAvul))}${kv("Total", fmt(F.total), "tot")}
+  <div class="formula">${fmt(F.tFixos)} + ${fmt(F.tParc)} + ${fmt(F.tAvul)} = ${fmt(F.total)}${F.fechamento >= R.S.hoje ? `<br><span class="mut">Fatura aberta até ${fmtD(F.fechamento)}: avulsos ainda vão entrar. Previsão completa na tabela abaixo.</span>` : ""}</div>
+  <details><summary>Itens (${F.fixos.length + F.parcelas.length + F.avulsos.length})</summary>
+    ${F.fixos.map(x => kv(esc(x.desc) + " <small class='mut'>" + esc(x.nota) + "</small>", fmt(x.valor))).join("")}
+    ${F.parcelas.map(x => kv(esc(x.desc) + " <small class='mut'>" + esc(x.nota) + "</small>", fmt(x.valor))).join("")}
+    ${F.avulsos.map(l => kv(esc(l.desc) + " <small class='mut'>" + fmtD(l.data) + "</small>", fmt(l.va))).join("")}
+  </details>
+</div>
+
+<h2>Previsões para os próximos meses</h2>
+<div class="card"><div class="scroll"><table class="tbl">
+  <thead><tr><th>Fatura</th><th>Certo</th><th>Aprox.</th><th>Estim.</th><th>Total</th></tr></thead>
+  <tbody>${R.prevFaturas.map(p => `<tr class="${p.terminam.length ? "fim" : ""}"><td>${rotMes(p.k)}${p.aberta ? " <span class='pill'>aberta</span>" : ""}${p.terminam.map(x => `<span class="tag">última parcela: ${esc(x.desc)} (${x.total}x ${fmt(x.valorParcela)})</span>`).join("")}</td><td data-l="Certo">${fmt(p.T.certo)}</td><td data-l="Aprox.">${fmt(p.T.aprox)}</td><td data-l="Estim.">${fmt(p.T.estim)}</td><td data-l="Total"><b>${fmt(p.T.total)}</b></td></tr>`).join("")}</tbody>
+</table></div>
+<div class="note">Certo = fixos de cartão não variáveis + parcelas e avulsos já registrados. Aproximado = fixos variáveis pelo último valor pago. Estimado = avulso pela média das últimas ${R.m3.base.length} faturas vencidas (${fmt(R.m3.valor)}), descontado o que já foi registrado na fatura.</div>
+${R.parc.length ? `<h3 style="margin-top:16px">Parcelamentos em andamento</h3>${R.parc.map(p => kv(esc(p.desc) + ` <small class="mut">${p.total}x de ${fmt(p.valorParcela)} · compra ${fmtD(p.data)}</small>`, "termina " + rotMes(p.ultimoMes))).join("")}` : ""}
+</div>
+
+<h2>Últimas faturas</h2>
+<div class="card">${ultVencidas.length ? ultVencidas.map(f => kv(rotMesL(f.k) + ` <small class="mut">fixos ${fmt(f.fixos)} · parcelas ${fmt(f.parcelas)} · avulso ${fmt(f.avulso)}</small>`, fmt(f.total))).join("") : `<div class="empty">Nenhuma fatura vencida.</div>`}</div>`;
+const cc = $("cc"); const vira = () => cc.classList.toggle("flip");
+cc.addEventListener("click", vira); cc.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); vira(); } });
+
+/* ---------- ABA PERFORMANCE ---------- */
+const PM = R.porMes;
+const fechados = PM.filter(m => !m.aberto);
+const base = fechados.length ? fechados : PM;
+const melhor = base.reduce((a, b) => b.performance > a.performance ? b : a, base[0]);
+const pior = base.reduce((a, b) => b.performance < a.performance ? b : a, base[0]);
+const media = base.length ? base.reduce((a, b) => a + b.performance, 0) / base.length : 0;
+const maxAbs = Math.max(1, ...PM.map(m => Math.abs(m.performance)));
+const temNeg = PM.some(m => m.performance < 0), temPos = PM.some(m => m.performance > 0);
+const zero = temNeg && temPos ? 50 : (temNeg ? 100 : 0);
+const escala = temNeg && temPos ? 50 : 100;
+$("tab-performance").innerHTML = `
+<h2>Indicadores${fechados.length ? " — meses fechados" : ""}</h2>
+<div class="grid g3">
+  <div class="card"><div class="mut" style="font-size:12px">Melhor mês</div><div class="big ${cls(melhor ? melhor.performance : 0)}" style="font-size:22px">${melhor ? fmt(melhor.performance) : "—"}</div><div class="mut" style="font-size:12px">${melhor ? rotMesL(melhor.k) : ""}</div></div>
+  <div class="card"><div class="mut" style="font-size:12px">Pior mês</div><div class="big ${cls(pior ? pior.performance : 0)}" style="font-size:22px">${pior ? fmt(pior.performance) : "—"}</div><div class="mut" style="font-size:12px">${pior ? rotMesL(pior.k) : ""}</div></div>
+  <div class="card"><div class="mut" style="font-size:12px">Média</div><div class="big ${cls(media)}" style="font-size:22px">${fmt(media)}</div><div class="mut" style="font-size:12px">${base.length} ${base.length === 1 ? "mês" : "meses"}</div></div>
+</div>
+<h2>Performance mensal</h2>
+<div class="card"><div class="bars">${PM.map(m => {
+  const w = escala * Math.abs(m.performance) / maxAbs;
+  const left = m.performance >= 0 ? zero : zero - w;
+  return `<div class="brow"><span class="lab">${rotMes(m.k)}${m.aberto ? "*" : ""}</span>
+    <div class="track"><div class="zero" style="left:${zero}%"></div><div class="b ${m.performance >= 0 ? "p" : "n"} ${m.aberto ? "open" : ""}" style="left:${left}%;width:${w}%"></div></div>
+    <span class="val ${cls(m.performance)}">${fmt(m.performance)}</span>
+    <details><summary>conta aberta</summary><div class="formula">Entradas ${fmt(m.entradas)} − (saídas ${fmt(m.saidas)} + diários ${fmt(m.diarios)} + cartão ${fmt(m.cartao)}${m.aberto ? " + prev. diário " + fmt(m.prevDiario) : ""} = custo de vida ${fmt(m.custoVida)}) − economias ${fmt(m.economias)} = ${fmt(m.performance)}</div></details></div>`;
+}).join("")}</div>
+<div class="note">* mês aberto, inclui previsão de diário para os dias restantes; fica fora de melhor/pior/média.</div></div>`;
+
+/* ---------- ABA ECONOMIAS ---------- */
+const pct = A.economizadoPct;
+const st = pct == null ? ["—", "mut", "sem entradas fixas no mês"] : pct < T.FAIXA_MIN ? ["Abaixo da faixa", "neg", ""] : pct > T.FAIXA_MAX ? ["Acima da faixa", "pos", ""] : ["Dentro da faixa", "pos", ""];
+const MAXM = 0.4, posM = v => Math.min(100, 100 * v / MAXM);
+const ecoMes = R.porMes.map(m => ({ k: m.k, v: m.economias, p: m.economizadoPct }));
+$("tab-economias").innerHTML = `
+<h2>${rotMesL(R.kh)}</h2>
+<div class="grid g2">
+  <div class="card"><div class="mut" style="font-size:12px">Economizado no mês</div><div class="big">${fmt(A.economias)}</div>
+    ${kv("Reserva acumulada", fmt(R.reservaAcumulada))}
+    <div class="formula">Reserva inicial ${fmt(R.reservaInicial)} + economias registradas ${fmt(R.ecoTotal)} = ${fmt(R.reservaAcumulada)}</div></div>
+  <div class="card"><div class="mut" style="font-size:12px">Economizado %</div><div class="big ${st[1]}">${fmtP(pct)}</div><div class="${st[1]}" style="font-size:13px;font-weight:700">${st[0]}${st[2] ? " · " + st[2] : ""}</div>
+    <div class="meter" aria-hidden="true"><div class="band" style="left:${posM(T.FAIXA_MIN)}%;width:${posM(T.FAIXA_MAX) - posM(T.FAIXA_MIN)}%"></div>
+      <div class="bar" style="width:${posM(pct || 0)}%;background:${pct != null && pct >= T.FAIXA_MIN ? "var(--ok)" : "var(--crit)"}"></div>
+      <div class="mk" style="left:${posM(T.FAIXA_MIN)}%"><i>20%</i></div><div class="mk" style="left:${posM(T.FAIXA_MAX)}%"><i>30%</i></div></div>
+    <div class="formula">Economias ${fmt(A.economias)} ÷ entradas fixas ${fmt(A.entradasFixas)} = ${fmtP(pct)} · faixa ideal 20%–30%</div></div>
+</div>
+<h2>Meta mínima do mês</h2>
+<div class="card">
+  ${kv("Meta (20% das entradas fixas)", fmt(A.meta))}${kv("Economizado", fmt(A.economias))}
+  ${kv(A.faltaMeta > 0 ? "Falta para a meta" : "Meta atingida — excedente", A.faltaMeta > 0 ? fmt(A.faltaMeta) : fmt(A.economias - A.meta), "tot")}
+  <div class="formula">20% × ${fmt(A.entradasFixas)} = ${fmt(A.meta)} · ${fmt(A.meta)} − ${fmt(A.economias)} = ${fmt(A.meta - A.economias)}</div>
+</div>
+<h2>Histórico</h2>
+<div class="card">${ecoMes.map(e => kv(rotMesL(e.k) + ` <small class="${e.p == null ? "mut" : e.p < T.FAIXA_MIN ? "neg" : "pos"}">${fmtP(e.p)}</small>`, fmt(e.v))).join("")}</div>`;
+
+/* abas */
+document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("nav.tabs button").forEach(x => x.setAttribute("aria-selected", x === b ? "true" : "false"));
+  document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("on", s.id === "tab-" + b.dataset.tab));
+  window.scrollTo({ top: 0 });
+}));
+$("rodape").textContent = "Fonte: " + (R.S.meta.planilha || "planilha") + " · gerado em " + (R.S.meta.geradoEm || "—") + (R.S.meta.observacao ? " · " + R.S.meta.observacao : "");
+})();
+if (typeof module !== "undefined") module.exports = T;
+</script>
+</body>
+</html>

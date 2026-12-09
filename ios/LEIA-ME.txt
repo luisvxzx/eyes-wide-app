@@ -1,0 +1,34 @@
+EYES WIDE 1.0 (build 4) para iPhone
+
+ATUALIZAR O APP QUE JÁ ESTÁ NO SEU IPHONE (sem apagar e sem perder dados)
+1. NÃO apague o app do iPhone. Apagar o app apaga os dados.
+2. No Mac, apague (ou renomeie) a pasta do projeto antigo e descompacte esta no lugar.
+3. Dê dois cliques em EyesWide.xcodeproj.
+4. Na coluna da esquerda, clique em "EyesWide" (ícone azul, no topo) > aba "Signing & Capabilities":
+   - Team: o MESMO time que você usou da outra vez (o seu Personal Team).
+   - Bundle Identifier: tem que ser EXATAMENTE o mesmo do app instalado. O projeto vem com com.eyeswide.app.
+     Se da outra vez você trocou para outro (ex.: com.seunome.eyeswide), troque aqui para esse mesmo.
+     Com outro identificador, o iPhone instala um SEGUNDO app, vazio, em vez de atualizar.
+5. Ligue o iPhone no Mac, desbloqueie, escolha o iPhone lá em cima e aperte ▶ (Run).
+6. O app abre na versão 1.0 com os seus dados.
+   Para conferir a versão: Mais > Sobre (e o ícone continua o mesmo).
+
+PRIMEIRA INSTALAÇÃO (iPhone que ainda não tem o app)
+1. Descompacte esta pasta no Mac e dê dois cliques em EyesWide.xcodeproj (abre o Xcode).
+2. No Xcode: Settings (Cmd + ,) > Accounts > "+" > Apple ID. Entre com a sua conta Apple (a mesma do iPhone serve).
+3. Na coluna da esquerda, clique em "EyesWide" (o ícone azul, no topo). Na aba "Signing & Capabilities":
+   - Team: escolha o seu nome (Personal Team).
+   - Se aparecer erro de "Bundle Identifier", troque com.eyeswide.app por algo seu, ex.: com.seunome.eyeswide
+4. Ligue o iPhone no Mac com o cabo e desbloqueie. Se o iPhone perguntar "Confiar neste computador?", confie.
+5. No iPhone: Ajustes > Privacidade e Segurança > Modo de Desenvolvedor > ligar (o iPhone reinicia).
+   (A opção só aparece depois do passo 6 tentar instalar uma vez.)
+6. No Xcode, lá em cima, escolha o seu iPhone na lista de aparelhos e aperte o botão ▶ (Run).
+7. Na primeira vez o iPhone bloqueia o app: Ajustes > Geral > VPN e Gerenciamento de Dispositivos >
+   o seu e-mail > Confiar. Depois abra o app de novo.
+
+Sem iPhone por perto: escolha um simulador (ex.: iPhone 16 Pro Max) no passo 6 e aperte ▶.
+
+LIMITE DA CONTA GRATUITA: o app instalado assim para de abrir depois de 7 dias.
+Os dados NÃO se perdem: basta ligar no Mac e apertar ▶ de novo.
+Para instalar no iPhone dos amigos (TestFlight) ou publicar na App Store, é preciso o Apple Developer Program
+(US$ 99 por ano).

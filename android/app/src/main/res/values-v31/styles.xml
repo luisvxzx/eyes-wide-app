@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tema" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fundo</item>
+        <item name="android:statusBarColor">@color/fundo</item>
+        <item name="android:navigationBarColor">@color/fundo</item>
+        <item name="android:colorAccent">#C5F472</item>
+        <item name="android:windowSplashScreenBackground">@color/fundo</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/olho</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/fundo</item>
+    </style>
+    <style name="TemaEscuro" parent="Tema" />
+    <style name="TemaClaro" parent="Tema">
+        <item name="android:windowBackground">@color/fundoClaro</item>
+        <item name="android:windowSplashScreenBackground">@color/fundoClaro</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/olho_claro</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/fundoClaro</item>
+    </style>
+</resources>

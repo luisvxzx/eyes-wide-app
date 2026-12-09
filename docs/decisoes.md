@@ -1,0 +1,56 @@
+# Decisões fechadas
+
+Tudo aqui já foi aprovado pelo dono do projeto. Não reabrir sem ele pedir.
+
+## UI v2 (de `especificacao-ui-v2.md`, seção 2)
+D1 a D9 estão na especificação. Resumo: tagline "VEJA ALÉM DOS NÚMEROS."; próximo mês co-herói na home com as duas sobras nomeadas; sobras da home sem centavos; termômetro em duas camadas com marcas de 80% e 100%; faixa de horizonte sem barras; virada automática a partir do dia 25; engrenagem abre a aba Mais; rodapé de documento fora das telas principais.
+
+## Pacote de decisões de 22/10/2026
+1. "Próximos movimentos" e "Últimas compras" **não voltam** para a home.
+2. A pílula **Lançar saiu do Resumo**; fica só **Extrato** (corrige D7).
+3. **Um limão só em tudo:** `#B8E62E` (o antigo `#c5f472` foi eliminado).
+4. **Economizado em mês futuro:** cor neutra, com a linha "meta de R$ X pendente".
+5. A etapa "Mais" cobriu também o cartão aberto e o Dia a dia.
+6. **Próximas (metadados):** uma linha só, por prioridade: última parcela → parcelas → avulsos estimados → fixos.
+7. Somente cadastro (sem integração bancária).
+
+## Motor
+- **Saldo informado vale no momento do registro** (`ateId`). Autorizado pelo dono do projeto. Teste: "saldo informado vale no momento do registro".
+
+## Lançar (aprovado)
+- Tipos no topo + botão fechar; chips Hoje / Ontem / Outra data (campo de data só aparece em "Outra data").
+- Valor com máscara de centavos, teclado numérico; salvar fica apagado com valor vazio.
+- "Simular antes de lançar ›" abaixo do salvar.
+
+## Cascas
+- Android 1.0 = versionCode 6. iOS 1.0 = build 2. Mesma chave de assinatura desde a 0.5.
+- Correções v3 (24/10/2026): Android versionCode 7, iOS build 3 (nome de versão continua 1.0). Nunca chegaram a ser gerados.
+- Rodada combinada (24/10/2026): Android versionCode 8, iOS build 4 (nome de versão continua 1.0). APK e build do iPhone são gerados no Mac (o PC não tem Android SDK, JDK nem a chave; iOS só compila no Xcode).
+- Distribuição atual (24/10/2026): Android por APK direto, iOS por sideload via Xcode (conta gratuita, renovação de 7 dias); Play Console e Apple Developer são fases futuras do plano de beta.
+
+## Decisões de 23/10/2026 (correções C-01..C-09)
+- **Guardei usa o ícone "E" de Economia** (a linha Economizado usa "%"; a categoria Economia usa "E").
+- **"−" como direção genérica só na Simulação.** No Lançar, o Gasto não usa "−".
+- **"Pode executar" dado em 24/10/2026**, com C-03 e C-04 na mesma rodada.
+
+## Escolhas de implementação das correções v3 (24/10/2026)
+- **Confirmadas pelo dono do projeto em 24/10/2026:** as duas de C-06 abaixo (ícone do Gasto; Simulação só no app, com a máscara do C-02).
+- **C-06, ícone do Gasto no Lançar:** sem "−" (decidido); o chip mostra para onde o gasto vai: "D" (Diários) no débito/Pix e "C" (Cartões) no cartão. Recebi "+", Guardei "E".
+- **C-06 na Simulação:** a troca de ícones vale só no modo app; a versão da planilha continua com os ícones dela.
+- **C-02 na Simulação:** a máscara de centavos vale no campo de valor da Simulação do app (a da planilha não muda).
+- **C-03:** o guia "Sua estimativa inicial" aparece uma vez, logo depois do onboarding, e substitui o atalho "Abrir e detalhar a última fatura agora" do fim do onboarding (virou item do guia).
+- **C-04:** a conta da fatura em aberto é a do próprio motor (o que ele já põe na fatura: fixos, parcelas e compras lançadas no app no ciclo). Os avulsos derivados entram como um lançamento "Compras avulsas até hoje" (origem implantação) na fatura em aberto; parcelada nova entra a partir da parcela seguinte às que já vieram. Total menor que o que já está na fatura: mostra a diferença e não grava.
+
+## Rodada combinada (24/10/2026): herói, Colocar em dia, teto do motor, C-10..C-12, categorias
+Pedido: `prompt-combinado-code-v3.md`; teto: `correcao-motor-teto-outlier-v1.md` (os dois nesta pasta).
+- **Confirmadas pelo dono do projeto em 24/10/2026:**
+  - No "Entenda este número", a linha Cartões do mês se divide em **"Fatura de <mês>"** e **"Parcelas"** (não "Fatura em aberto": o número do herói é a fatura que vence no mês, que costuma ser a já fechada).
+  - **Motor:** no mês aberto (modo app), **fixos de cartão sem lançamento** na fatura que vence no mês entram no herói, como já entravam na Previsão e no Cartão. Fixo de cartão nunca vira lançamento no app, então o herói ficava maior do que devia. Planilha e golden não mudam.
+  - APK e build do iPhone gerados no Mac.
+- **Escolhas de implementação:**
+  - **Teto:** valores zero ("Dia sem gasto") ficam fora da mediana. Totais de onboarding e implantação ("Compras avulsas", "Outras compras avulsas", "Compras avulsas até hoje", última fatura) são agregados, não compras: entram inteiros na média e ficam fora da mediana; sem isso, o total da implantação seria cortado como se fosse uma compra grande.
+  - **Entenda este número na virada:** o rodapé diz "Só o que já está lançado ou é fixo: o dia a dia e as compras avulsas estimadas ficam de fora", porque a conta da virada não usa a média. Voltar (Android) na primeira vez conta como "Entendi". A dispensa fica em `eyeswide.prefs.v1` (`entendaVisto`).
+  - **Colocar em dia:** sem nenhum lançamento de verdade, os dias contam desde o início do app. Zero é sempre "Dia sem gasto" no dia a dia, mesmo se a linha estiver em Crédito. Crédito sem descrição vira "Compra" (como no Lançar); débito vira "Gastei". O × do aviso dispensa só naquele dia. Favoritos e "Repetir" ignoram descrições padrão ("Gastei", "Compra", "Dia sem gasto") e compras parceladas; o jeito de pagar e a categoria vão junto.
+  - **Categorias:** a lista fica em `D.categorias` (vai junto no backup); paleta de 8 cores automáticas. Mais › Categorias também cria categoria. Apagar tem "Desfazer".
+  - **Gastos por categoria:** conta pela data da compra (parcelado entra inteiro na data); fora ficam onboarding, implantação, ajuste, Recebi, Guardei e estimativas. O extrato aberto por ela usa a mesma regra, então os totais batem por construção.
+  - **C-10:** sem o fechar, a edição também cancela tocando fora da folha (ou com Escape).

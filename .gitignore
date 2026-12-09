@@ -1,0 +1,30 @@
+# SEGREDOS — nunca no git
+*.keystore
+*.jks
+.senha
+*.p12
+*.mobileprovision
+.env
+chave-eyes-wide*.zip
+
+# máquina local
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.DS_Store
+__pycache__/
+
+# saídas geradas pesadas
+testes/saida/
+*.apk
+*.aab
+*.mp4
+*.wav
+*.npy
+dist/
+# HTML de teste com dados de demonstração (ferramentas/gerar_teste.py); fica fora das cascas e do git
+eyes-wide-teste.html
