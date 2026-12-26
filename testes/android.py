@@ -40,6 +40,7 @@ def js(expr):
     return m["result"]["result"].get("value")
 def abre():
     adb("shell", "am", "start", "-W", "-n", PACOTE + "/.MainActivity"); espera(lambda: js("!!(window.EW_APP && EW.R)"), "o app não abriu")
+ABERTO = "['ew-ob','ew-entenda','ew-cd','ew-imp','ew-dan'].filter(i => document.getElementById(i)).join()"
 na_frente = lambda: PACOTE in adb("shell", "dumpsys activity activities | grep -E 'ResumedActivity' || true")
 def ok(cond, msg):
     if not cond: tela("falha"); sys.exit("FALHOU: " + msg)
@@ -62,6 +63,7 @@ ok(js("JSON.parse(localStorage.getItem('eyeswide.dados.v1')).lancamentos[0].desc
 time.sleep(3); tela("resumo")
 
 js("EW.mostra('saldos')"); time.sleep(1); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
-ok(js("EW.UI.tab") == "resumo" and na_frente(), "voltar navega dentro do app"); adb("shell", "input", "keyevent", "BACK"); time.sleep(2)
+estado = f"{js('EW.UI.tab')}, app na frente: {na_frente()}, aberto por cima: {js(ABERTO)}"
+ok(js("EW.UI.tab") == "resumo" and na_frente(), f"voltar navega dentro do app ({estado})"); adb("shell", "input", "keyevent", "BACK"); time.sleep(2)
 ok(not na_frente(), "no Resumo, voltar sai do app"); abre(); ok(na_frente(), "e ele reabre")
 print("Android conferido.")
