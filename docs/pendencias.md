@@ -23,7 +23,7 @@ Feito na execução: suíte verde (172/172), capturas conferidas, cascas regener
 Implementada e testada no Chromium. Falta:
 - **Gerar no Mac:** APK versionCode 8 (mesma chave; senha pedida na hora) e iOS build 4 pelo Xcode.
 - **Conferir primeiro no navegador** (`eyes-wide-teste.html`, gerado por `ferramentas/gerar_teste.py`) e **depois no iPhone:** C-08; a conta do herói fechando com ele; Colocar em dia (aviso, linhas vazias, débito/crédito, categoria, salvar); C-10/C-11/C-12, inclusive os três rótulos do seletor do Lançar cabendo com folga; categorias (escolher no Lançar, criar, consultar por período).
-- **Fase nativa futura (fora desta rodada):** lembrete às 20h para o "Colocar em dia" (opt-in).
+- Lembretes e digital ou rosto entraram (26/12/2026). Conferir nos dois aparelhos: permissão de notificação, aviso na hora, trava ao abrir e depois de 1 minuto fora.
 
 ## Correções de 26/12/2026
 - Testadas no Chromium. As cascas já têm o HTML novo; o APK versionCode 8 e a build 4 ainda não foram gerados, então saem com estas correções.

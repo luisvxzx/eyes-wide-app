@@ -11,6 +11,7 @@ struct EyesWideApp: App {
             Tela(estado: estado)
                 .ignoresSafeArea()   // a página cuida das áreas seguras (notch, Dynamic Island, barra de baixo)
                 .background((estado.escuro ? EstadoTema.fundoEscuro : EstadoTema.fundoClaro).ignoresSafeArea())
+                .overlay(Cadeado(trava: Trava.unica))
                 .preferredColorScheme(estado.escuro ? .dark : .light)   // relógio e bateria acompanham o tema do app
         }
     }

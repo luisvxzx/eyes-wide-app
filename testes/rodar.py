@@ -2480,7 +2480,7 @@ def main():
             src = sw.read_text(encoding="utf-8"); js = src.split('return """', 1)[1].split('"""', 1)[0]
             def ctx_ios(espelho):
                 c = app_ctx(); c.add_init_script("window.__msgs = []; window.webkit = { messageHandlers: { ew: { postMessage: o => { __msgs.push(o); try { const a = JSON.parse(sessionStorage.getItem('__m') || '[]'); a.push(o); sessionStorage.setItem('__m', JSON.stringify(a)); } catch (e) {} } } } };")
-                c.add_init_script(js.replace("\\(json)", json.dumps(espelho))); return c
+                c.add_init_script(js.replace("\\(json)", json.dumps(espelho)).replace("\\(Trava.unica.ligada)", "false")); return c
             q = abre(APP_URL, ctx=ctx_ios({})); q.wait_for_timeout(2400); assert q.is_visible("#ew-ob")
             assert q.evaluate("() => document.documentElement.classList.contains('ew-ios')")
             onboarding(q); lancar(q, "25", "debito", "Padaria")
@@ -2789,6 +2789,31 @@ def main():
                 q.set_viewport_size({"width": w, "height": 700}); q.evaluate("() => EW.mostra('resumo')"); q.wait_for_timeout(80); q.screenshot(path=str(SAIDA / f"app_topo_{w}.png"))
                 igual(q.evaluate("() => { const o = document.getElementById('ew-olho').getBoundingClientRect(), r = document.createRange(); return [...document.querySelectorAll('header.top .hd h1, header.top .hd .sub, header.top .hd p')].filter(e => { r.selectNodeContents(e); const b = r.getBoundingClientRect(); return b.width && b.right > o.left; }).map(e => e.textContent); }"), [], f"título por baixo do olho em {w}px")
             q.set_viewport_size({"width": 440, "height": 956}); q.evaluate("() => EW.mostra('resumo')"); q.tap("#ew-olho"); q.wait_for_timeout(200); igual(q.inner_text("#tab-resumo"), normal); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app instalado: lembretes de contas, fechamento e 'Colocar em dia' (sem valores, sem conta paga); ligar e desligar digital ou rosto passa pelo celular")
+        def _():
+            java = "".join((AQUI.parent / "android/app/src/main/java/com/eyeswide/app" / n).read_text(encoding="utf-8") for n in ("MainActivity.java", "Lembretes.java")); swift = (AQUI.parent / "ios/EyesWide/Tela.swift").read_text(encoding="utf-8")
+            for m in ("lembretes", "pedeLembretes", "travaLigada", "trava"): assert re.search(r"public (?:void|boolean) " + m + r"\(", java) and re.search(r"\b" + m + r": function", swift), m
+            PONTE = """window.__n = { deixa: true, lista: null, trava: sessionStorage.getItem('__trava') === '1' }; const N = window.__n;
+              window.EWAndroid = { salvarBackup() {}, tema() {}, espelho() {}, lerEspelho: () => '{}', lembretes: t => { N.lista = JSON.parse(t); }, pedeLembretes: () => setTimeout(() => EW_APP.lembretesOk(N.deixa)), travaLigada: () => N.trava,
+                trava: v => setTimeout(() => { if (N.semSenha) return EW_APP.travaMudou(false, true); N.trava = v; sessionStorage.setItem('__trava', v ? '1' : ''); EW_APP.travaMudou(v); }) };"""
+            d = dados_pag(); d["fixos"] = [f for f in dados_app()["fixos"] if f["descricao"] == "Aluguel"]; d["fixos"].append({**d["fixos"][0], "id": "f9", "descricao": "Internet", "diaCobranca": 20})
+            c = app_ctx("05/11/2026"); c.add_init_script("if (!localStorage.getItem('eyeswide.dados.v1')) localStorage.setItem('eyeswide.dados.v1', %s);" % json.dumps(json.dumps(d))); c.add_init_script(PONTE); q = abre(APP_URL, ctx=c)
+            lista = lambda: q.evaluate("() => __n.lista"); agenda = lambda agora: [(x["quando"], x["titulo"], x["texto"]) for x in q.evaluate("a => EW_APP.agenda(a)", agora)]
+            liga = lambda k: (q.tap(f'#tab-mais [data-ewlemb="{k}"]'), q.wait_for_timeout(120)); igual(lista(), [], "nada ligado, nada agendado"); abre_mais(q); q.wait_for_timeout(300)
+            q.evaluate("() => { __n.deixa = false; }"); liga("conta"); assert "ajustes do celular" in q.inner_text("#ew-toast"); igual(q.get_attribute('[data-ewlemb="conta"]', "aria-checked"), "false")
+            q.evaluate("() => { __n.deixa = true; }"); liga("conta"); igual(q.get_attribute('[data-ewlemb="conta"]', "aria-checked"), "true")
+            for s in ('[data-ewlemb="conta"]', "[data-ewtrava]"): assert q.locator(s).bounding_box()["width"] >= 44, s
+            igual(q.get_attribute("#ew-tema", "aria-checked"), "true", "o interruptor do tema continua certo"); q.screenshot(path=str(SAIDA / "app_lembretes.png"))
+            igual(agenda("2026-11-05T08:00")[:3], [("2026-11-09T09:00", "Vencem amanhã", "Aluguel e fatura Nubank"), ("2026-11-19T09:00", "Vence amanhã", "Internet"), ("2026-12-09T09:00", "Vence amanhã", "Aluguel")])
+            assert len(lista()) == 3 and "1.000" not in json.dumps(lista()), lista(); liga("fecha"); assert ("2026-12-03T09:00", "Fatura fecha hoje") in [x[:2] for x in agenda("2026-11-05T08:00")]; liga("fecha")
+            liga("colocar"); igual([x[0] for x in agenda("2026-11-05T08:00") if x[1] == "Colocar em dia"], [f"2026-11-{n:02d}T20:00" for n in range(5, 12)]); lancar(q, "30", "debito", "Pão"); q.wait_for_timeout(100)
+            igual([x[0] for x in agenda("2026-11-05T08:00") if x[1] == "Colocar em dia"][0], "2026-11-06T20:00", "já lançou hoje"); igual(q.evaluate("() => __n.lista.filter(x => x.titulo === 'Colocar em dia').length"), 6, "o celular recebeu a lista nova")
+            paga(q); assert "fatura Nubank" not in json.dumps(agenda("2026-11-05T08:00")[:4]), "fatura paga não avisa"
+            vai_para(q, "10/11/2026"); igual(agenda("2026-11-10T08:00")[0], ("2026-11-10T09:00", "Vence hoje", "Aluguel"), "a véspera passou: avisa no dia"); abre_mais(q); q.wait_for_timeout(300)
+            q.evaluate("() => { __n.semSenha = true; }"); q.tap("[data-ewtrava]"); q.wait_for_timeout(100); assert "Cadastre uma senha" in q.inner_text("#ew-toast"); igual(q.get_attribute("[data-ewtrava]", "aria-checked"), "false")
+            q.evaluate("() => { __n.semSenha = false; }"); q.tap("[data-ewtrava]"); q.wait_for_timeout(100); q.reload(); q.wait_for_timeout(500); igual(q.get_attribute("[data-ewtrava]", "aria-checked"), "true"); assert not q.erros, q.erros[:3]; q.context.close()
+            q = abre_com(dados_app(), "05/11/2026"); igual(q.locator("#ew-cel").count(), 0, "no navegador não há o que ligar"); q.context.close()
         _()
         nav.close()
 

@@ -2108,6 +2108,23 @@ function contasPendentes(S){
   return out.sort((a, b) => a.venc - b.venc);
 }
 
+/* modo app: o que vence ou fecha de hoje até daqui a "dias", para os lembretes do celular. Conta já paga e fatura zerada ou quitada ficam de fora. */
+function vencimentos(S, dias){
+  if (!S.app) return [];
+  const out = [], h = S.hoje;
+  for (let i = 0; i <= dias; i++) {
+    const d = new Date(h.getFullYear(), h.getMonth(), h.getDate() + i), k = mk(d), noDia = v => +noMes(d.getFullYear(), d.getMonth(), v) === +d;
+    S.fixos.filter(f => f.cat === CAT.saida && f.dia && noDia(f.dia) && fixoAtivoEm(f, k) && !S.lanc.some(l => casaFixo(l, f) && l.mes === k)).forEach(f => out.push({ d, tipo: "conta", nome: f.desc }));
+    S.cartoes.forEach(c => {
+      if (d.getDate() === fechDoMes(c, d.getMonth())) out.push({ d, tipo: "fecha", nome: c.nome });
+      if (!noDia(c.venc)) return;
+      const ls = S.lanc.filter(l => l.cat === CAT.cartao && l.cartaoN === c.n && l.mesVenc === k), fx = S.fixos.filter(f => f.cat === CAT.cartao && f.cartaoN === c.n && fixoAtivoEm(f, k) && !ls.some(l => casaFixo(l, f)));
+      if (r2(soma(ls, l => l.va) + soma(fx, f => f.valor) - totalPago(S, k, c)) > 0) out.push({ d, tipo: "fatura", nome: c.nome });
+    });
+  }
+  return out;
+}
+
 /* ---------- números de um mês (seção 2) ---------- */
 function mesNumeros(S, k){ return guarda(S, "mesNumeros|" + k, () => mesNumerosConta(S, k)); }
 function mesNumerosConta(S, k){
@@ -2720,7 +2737,7 @@ function calcular(D){
     reservaInicial, ecoTotal, reservaAcumulada: r2(reservaInicial + ecoTotal), ultimasCompras, verif: verificacoes(S) };
 }
 
-return { umaVez, oculta: v => { if (v !== undefined) oculto = !!v; return oculto; }, diarioInfo: D => { const S = prepara(D); return S.app ? diarioApp(S) : null; }, previsaoDe: (D, k) => previsaoMes(prepara(D), k), mesItensDe: (D, k) => mesItens(prepara(D), k), soLancados, contasPendentesDe: D => contasPendentes(prepara(D)), vinculoIds: D => prepara(D).lanc.filter(l => l.fixo).map(l => [l.id, l.fixo.id]), vinculoFixos: D => { const S = prepara(D); return S.lanc.map(l => [l.id, (fixoDoLanc(S, l) || {}).desc || null]); }, calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
+return { umaVez, oculta: v => { if (v !== undefined) oculto = !!v; return oculto; }, diarioInfo: D => { const S = prepara(D); return S.app ? diarioApp(S) : null; }, previsaoDe: (D, k) => previsaoMes(prepara(D), k), mesItensDe: (D, k) => mesItens(prepara(D), k), soLancados, contasPendentesDe: D => contasPendentes(prepara(D)), vencimentosDe: (D, dias) => vencimentos(prepara(D), dias), vinculoIds: D => prepara(D).lanc.filter(l => l.fixo).map(l => [l.id, l.fixo.id]), vinculoFixos: D => { const S = prepara(D); return S.lanc.map(l => [l.id, (fixoDoLanc(S, l) || {}).desc || null]); }, calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
 })();
 
 /* ============================================================
@@ -4176,6 +4193,7 @@ let P = {}; try { P = JSON.parse(localStorage.getItem(KP)) || {}; } catch (e) { 
 /* app instalado: Android (EWAndroid) ou iPhone (EWNativo). Cada gravação também vai para um arquivo do app,
    porque o armazenamento do navegador interno pode ser perdido; os dados voltam sozinhos se isso acontecer */
 const NAT = window.EWAndroid || window.EWNativo || null;
+try { if (NAT && NAT.travaLigada) P.trava = !!NAT.travaLigada(); } catch (e) {}   // quem sabe se está trancado é o celular
 const espelho = (k, v) => { try { if (NAT && NAT.espelho) NAT.espelho(k, v); } catch (e) {} };
 const salvaP = () => { try { const t = JSON.stringify(P); localStorage.setItem(KP, t); espelho(KP, t); } catch (e) {} };
 function grava(sozinho) {
@@ -4993,7 +5011,7 @@ function restaurar() {
 function zerar() {
   if (!confirm("Apagar todos os dados deste aparelho? Isso não pode ser desfeito. Faça um backup antes, se quiser guardar.")) return;
   try { localStorage.removeItem(K); localStorage.removeItem(KP); localStorage.removeItem(KD); } catch (e) {}
-  espelho(K, null); espelho(KP, null);
+  espelho(K, null); espelho(KP, null); if (NAT && NAT.lembretes) NAT.lembretes("[]");
   if (NAT) setTimeout(() => location.reload(), 300); else location.reload();   // no app, dá tempo do aparelho limpar a cópia
 }
 
@@ -5566,7 +5584,43 @@ function botaoMais() {
 
 /* ---------- UI v2: Mais (destino da engrenagem) e Sobre ---------- */
 const icS = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+/* ---------- lembretes e digital/rosto (só no app instalado: quem avisa e quem tranca é o celular) ----------
+   O app entrega a lista pronta dos próximos avisos a cada mudança e o celular troca a antiga por ela. Os textos não têm valores,
+   porque aparecem na tela bloqueada. */
+const LEMB = [["conta", "Contas a vencer", "contas fixas e faturas, na véspera às 9h"], ["fecha", "Fatura fechando", "no dia do fechamento, às 9h"], ["colocar", "Colocar em dia", "às 20h, nos dias sem lançamento"]];
+const juntaNomes = ns => ns.length < 2 ? ns.join("") : ns.length > 3 ? ns.slice(0, 2).join(", ") + " e mais " + (ns.length - 2) : ns.slice(0, -1).join(", ") + " e " + ns[ns.length - 1];
+function agenda(agora) {
+  const L = P.lemb || {}, h = hoje(), out = [], em = (d, hora) => iso(d) + "T" + hora, dia1 = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  if (!D.config || !D.config.inicioApp) return out;
+  agora = agora || em(h, new Date().toTimeString().slice(0, 5));
+  const V = L.conta || L.fecha ? T.vencimentosDe(D, 40) : [], dias = new Map();
+  V.forEach(v => { const g = dias.get(+v.d) || { d: v.d, vence: [], fecha: [] }; dias.set(+v.d, g); if (v.tipo === "fecha") g.fecha.push(v.nome); else g.vence.push(v.tipo === "fatura" ? "fatura " + v.nome : v.nome); });
+  dias.forEach(g => {
+    if (L.conta && g.vence.length) { const vespera = em(dia1(g.d, -1), "09:00"), cedo = vespera > agora;   // véspera já passou: avisa no próprio dia
+      out.push({ quando: cedo ? vespera : em(g.d, "09:00"), titulo: (g.vence.length > 1 ? "Vencem " : "Vence ") + (cedo ? "amanhã" : "hoje"), texto: juntaNomes(g.vence) }); }
+    if (L.fecha && g.fecha.length) out.push({ quando: em(g.d, "09:00"), titulo: "Fatura fecha hoje", texto: juntaNomes(g.fecha) + ". Confira se as compras já estão lançadas." });
+  });
+  /* uma semana de avisos: quem parou de abrir o app não é cobrado para sempre */
+  if (L.colocar) for (let i = 0; i < 7; i++) { const d = dia1(h, i); if (i || !D.lancamentos.some(l => l.data === br(h) && !ORIG_NAO.includes(norm(l.origem)))) out.push({ quando: em(d, "20:00"), titulo: "Colocar em dia", texto: "Gastou algo hoje? Lance agora, leva um minuto." }); }
+  return out.filter(x => x.quando > agora).sort((a, b) => a.quando.localeCompare(b.quando)).slice(0, 50);   // o iPhone guarda no máximo 64
+}
+let ultAgenda = null;
+function mandaAgenda() { if (!NAT || !NAT.lembretes) return; const t = JSON.stringify(agenda()); if (t !== ultAgenda) { ultAgenda = t; NAT.lembretes(t); } }
+let lembPedido = null;
+function trocaLemb(k) {
+  P.lemb = P.lemb || {};
+  if (P.lemb[k]) { P.lemb[k] = false; salvaP(); mandaAgenda(); maisApp(); } else { lembPedido = k; NAT.pedeLembretes(); }   // a resposta do celular chega em EW_APP.lembretesOk
+}
+const celularHtml = () => { if (!NAT || !NAT.pedeLembretes) return ""; const L = P.lemb || {};
+  const sw = (attr, ic, nome, meta, on) => `<div class="mi v2-li ew-tema-l"><span class="v2-chip neu" aria-hidden="true">${ic}</span><span class="v2-li-t"><b>${nome}</b><small>${meta}</small></span><button type="button" class="sw" ${attr} role="switch" aria-checked="${!!on}" aria-label="${nome}"><span></span></button></div>`;
+  return `<div class="v2-sec2">NESTE CELULAR</div><div class="v2-lista" id="ew-cel">${LEMB.map(([k, n, m]) => sw(`data-ewlemb="${k}"`, ICM.sino, "Lembrete: " + n.toLowerCase(), m, L[k])).join("")}
+    ${sw('data-ewtrava="1"', ICM.trava, "Abrir com digital ou rosto", "ou a senha do celular, após 1 minuto fora do app", P.trava)}</div>`; };
+document.addEventListener("click", ev => {
+  const l = ev.target.closest("[data-ewlemb]"); if (l) { trocaLemb(l.dataset.ewlemb); return; }
+  if (ev.target.closest("[data-ewtrava]")) NAT.trava(!P.trava);   // o celular confere a pessoa e responde em EW_APP.travaMudou
+});
 const ICM = {
+  sino: icS('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16ZM10 20.5h4"/>'), trava: icS('<rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
   tema: icS('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>'), estim: icS('<path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/>'),
   perf: icS('<path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/>'), eco: icS('<path d="M12 3v18M7 8h7a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h9"/>'),
   mov: icS('<path d="M5 7h14M5 12h14M5 17h9"/>'), editar: icS('<path d="M4 20h4l10-10-4-4L4 16v4ZM13 7l4 4"/>'),
@@ -5595,6 +5649,7 @@ function maisApp() {
         <button type="button" class="sw" id="ew-tema" role="switch" aria-label="Modo escuro"><span></span></button></div>
       ${li('data-go="estim"', ICM.estim, "Estimativas", (UI.estim ? "ligadas" : "desligadas") + " · " + T.fmt(R.atual.mediaDiaria || 0) + "/dia no dia a dia")}
     </div>
+    ${celularHtml()}
     <div class="v2-sec2">ANÁLISES</div>
     <div class="v2-lista">
       ${li('data-go="performance"', ICM.perf, "Indicadores", "performance mês a mês")}
@@ -5614,7 +5669,7 @@ function maisApp() {
     </div>
     <div class="v2-lista v2-perigo">${li('data-ewm="zerar"', ICM.zerar, "Apagar todos os dados", "não dá para desfazer sem backup", "perigo")}</div>
   </div>`;
-  $("ew-tema").addEventListener("click", () => { $("tema-sw").click(); temaEstado(); });
+  $("ew-tema").addEventListener("click", () => { $("tema-sw").click(); temaEstado(); }); temaEstado();
 }
 function sobreApp() {
   const sb = $("tab-sobre"); if (!sb) return;
@@ -5636,6 +5691,13 @@ window.EW_APP = {
   /* preferências que o painel guarda sozinho (ex.: estimativas) também vão para a cópia do iPhone */
   prefMudou(k, v) { espelho(k, v); },
   backupFeito() { if ($("ew-dan")) { toast("Cópia salva."); return; } P.ultimoBackup = new Date().toISOString(); salvaP(); EW.render(D); toast("Backup salvo."); },
+  agenda,
+  lembretesOk(sim) {
+    const k = lembPedido; lembPedido = null; if (!k) return;
+    if (!sim) { toast("Libere as notificações do EYES WIDE nos ajustes do celular."); return; }
+    P.lemb = P.lemb || {}; P.lemb[k] = true; salvaP(); mandaAgenda(); maisApp(); toast("Lembrete ligado.");
+  },
+  travaMudou(ligada, erro) { P.trava = !!ligada; salvaP(); maisApp(); toast(erro ? "Cadastre uma senha, digital ou rosto nos ajustes do celular primeiro." : ligada ? "O app vai pedir digital ou rosto ao abrir." : "O app abre sem pedir digital ou rosto."); },
   /* botão "voltar" do Android: fecha o que estiver aberto, volta um nível; false = sair do app */
   voltar() {
     if ($("ew-dan")) return false;
@@ -5685,6 +5747,7 @@ window.EW_APP = {
     if (tc && pend.length && !$("ew-imp-aviso")) (ancora ? html => ancora.insertAdjacentHTML("afterend", html) : html => tc.insertAdjacentHTML("afterbegin", html))(`<div class="card" id="ew-imp-aviso"><b>Detalhe a última fatura</b><p class="dica" style="margin:4px 0 10px">${pend.map(c => esc(c.nome)).join(", ")}: separe fixos, parcelas e avulsos para a previsão do cartão ficar mais precisa.</p><button type="button" class="ew-salvar" style="margin:0" data-ewm="implantar">Implantar fatura</button></div>`);
     if ($("tab-implantar") && EW.UI.tab !== "implantar") renderImplantar();
     if (!$("ew-ob") && D.config && D.config.inicioApp) { preencheOB(); renderEditar(); }
+    mandaAgenda();
     const rp = $("rodape"); if (rp) rp.textContent = "EYES WIDE · dados guardados só neste aparelho";
   }
 };

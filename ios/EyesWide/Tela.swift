@@ -110,7 +110,11 @@ struct Tela: UIViewRepresentable {
           window.EWNativo = {
             salvarBackup: function (nome, texto) { m({ tipo: "backup", nome: String(nome), texto: String(texto) }); },
             tema: function (escuro) { m({ tipo: "tema", escuro: !!escuro }); },
-            espelho: function (chave, valor) { m({ tipo: "espelho", chave: String(chave), valor: valor == null ? null : String(valor) }); }
+            espelho: function (chave, valor) { m({ tipo: "espelho", chave: String(chave), valor: valor == null ? null : String(valor) }); },
+            lembretes: function (lista) { m({ tipo: "lembretes", lista: String(lista) }); },
+            pedeLembretes: function () { m({ tipo: "pedeLembretes" }); },
+            travaLigada: function () { return \(Trava.unica.ligada); },
+            trava: function (ligar) { m({ tipo: "trava", ligar: !!ligar }); }
           };
         })();
         """
@@ -148,9 +152,16 @@ struct Tela: UIViewRepresentable {
                 DispatchQueue.main.async { self.estado.escuro = escuro }
             case "backup":
                 if let nome = o["nome"] as? String, let texto = o["texto"] as? String { compartilhaBackup(nome, texto) }
+            case "lembretes":
+                if let lista = o["lista"] as? String { Lembretes.troca(lista) }
+            case "pedeLembretes":
+                Lembretes.pede { [weak self] sim in self?.avisaPagina("lembretesOk(\(sim))") }
+            case "trava":
+                Trava.unica.muda((o["ligar"] as? Bool) ?? false) { [weak self] ligada, semCodigo in self?.avisaPagina("travaMudou(\(ligada), \(semCodigo))") }
             default: break
             }
         }
+        private func avisaPagina(_ chamada: String) { web?.evaluateJavaScript("window.EW_APP && EW_APP." + chamada, completionHandler: nil) }
 
         /// Backup: abre a folha de compartilhar do iPhone (Salvar em Arquivos, AirDrop, WhatsApp, e-mail…).
         /// O app só marca "último backup" se a pessoa concluiu.

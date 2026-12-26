@@ -67,4 +67,19 @@ js("EW.mostra('saldos')"); time.sleep(1); adb("shell", "input", "keyevent", "BAC
 estado = f"{js('EW.UI.tab')}, app na frente: {na_frente()}, aberto por cima: {js(ABERTO)}"
 ok(js("EW.UI.tab") == "resumo" and na_frente(), f"voltar navega dentro do app ({estado})"); adb("shell", "input", "keyevent", "BACK"); time.sleep(2)
 ok(not na_frente(), "no Resumo, voltar sai do app"); abre(); ok(na_frente(), "e ele reabre")
+
+adb("shell", "pm", "grant", PACOTE, "android.permission.POST_NOTIFICATIONS")
+js("""EWAndroid.lembretes(JSON.stringify([{ titulo: 'Vence amanhã', texto: 'Aluguel de teste', quando: (d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 19))(new Date(Date.now() + 5000)) }]))""")
+espera(lambda: "Aluguel de teste" in adb("shell", "dumpsys", "notification", "--noredact"), "o lembrete não apareceu", 150); ok(True, "lembrete aparece na hora marcada")
+
+textos = lambda: (adb("shell", "uiautomator", "dump", "/sdcard/t.xml"), adb("shell", "cat", "/sdcard/t.xml"))[1]
+def senha(): time.sleep(3); adb("shell", "input", "text", "1234"); adb("shell", "input", "keyevent", "ENTER"); time.sleep(3)
+ok(js("EWAndroid.travaLigada()") is False, "a trava nasce desligada"); adb("shell", "locksettings", "set-pin", "1234")
+try:
+    js("EWAndroid.trava(true)"); senha(); espera(lambda: js("EWAndroid.travaLigada()"), "a senha do celular não ligou a trava", 20); ok(True, "ligar a trava pede a senha do celular")
+    adb("shell", "am", "force-stop", PACOTE); abre(); time.sleep(3); tela("trancado"); adb("shell", "input", "keyevent", "BACK"); time.sleep(2)
+    ok("Toque para desbloquear" in textos() and "Padaria" not in textos(), "reaberto, o app fica trancado e a página não aparece")
+    adb("shell", "input", "tap", str(larg // 2), str(alt // 2)); senha(); tela("destrancado")
+    ok("Toque para desbloquear" not in textos() and na_frente(), "a senha destranca")
+finally: adb("shell", "locksettings", "clear", "--old", "1234")
 print("Android conferido.")

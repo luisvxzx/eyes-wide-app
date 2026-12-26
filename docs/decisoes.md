@@ -91,3 +91,11 @@ Pedido do dono do projeto ("pode aplicar todas as pendentes"). Escolhas de imple
 - **"Pode gastar hoje"**: sobra do mês sem a estimativa do dia a dia, com a meta guardada, dividida pelos dias que faltam (contando hoje), menos o que já foi gasto hoje. Se o saldo da conta ficar mais apertado que isso até o fim do mês, vale o saldo. Sem nenhuma entrada no mês, a linha não aparece.
 - **Previsto contra realizado**: a sobra prevista na primeira abertura de cada mês fica em `previsoes` e não muda mais. O mês em que a versão nova for instalada começa a contar da instalação.
 - **Ocultar valores**: o olho no topo troca todo valor escrito por "R$ ••••" e fica como a pessoa deixou. Percentuais, barras e campos em edição continuam visíveis. É privacidade de tela, não senha: digital ou rosto vem na fase nativa.
+
+## Lembretes e digital ou rosto (26/12/2026)
+Fase nativa que estava prevista. Tudo começa desligado e fica em Mais › Neste celular (no navegador a seção não aparece). Escolhas de implementação:
+- **Lembretes:** contas e faturas na véspera às 9h (no próprio dia, se a véspera já passou), fatura fechando às 9h e "Colocar em dia" às 20h nos dias sem lançamento, no máximo uma semana seguida sem abrir o app. Conta ou fatura paga não avisa.
+- **Sem valores no texto**, porque ele aparece na tela bloqueada.
+- **Sem internet:** o app entrega a lista dos próximos avisos ao celular a cada mudança. No Android o alarme não é exato (evita uma permissão a mais) e pode atrasar alguns minutos.
+- **Digital, rosto ou senha do celular** ao abrir e depois de 1 minuto fora. Ligar e desligar também pedem. Trancado, a página fica escondida e a miniatura dos apps recentes não mostra os números. "Apagar todos os dados" não desliga a trava.
+- A trava protege a tela; os dados não são criptografados pelo app.
