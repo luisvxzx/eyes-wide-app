@@ -79,7 +79,7 @@ function lancaFixosCartao() {
       const [y, m] = k.split("-").map(Number), venc = noMes(y, m - 1, dia(c.vencimento));
       if (venc > h) break;
       f.lancadoAte = k; mudou = true;
-      if (venc < ini || norm(f.ativo) === "nao" || (fi && T.mk(fi) > k) || (fim && T.mk(fim) < k)) continue;
+      if (venc < ini || norm(f.ativo) === "nao" || (+f.mesAnual && +f.mesAnual !== m) || (fi && T.mk(fi) > k) || (fim && T.mk(fim) < k)) continue;
       if (D.lancamentos.some(l => pagos.has(l.id) && T.mk(T.parseData(l.vencimentoFatura) || T.parseData(l.data)) === k)) continue;
       const pago = norm(f.valorVariavel) === "sim" ? D.lancamentos.filter(l => l.fixoId === f.id || pagos.has(l.id)).sort((a, b) => b.id - a.id)[0] : null, v = num(pago ? pago.valor : f.valor);
       if (!(v > 0)) continue;
@@ -101,7 +101,12 @@ function corrigeVencimentos() {
   }));
   return true;
 }
-function sincroniza() { if (!D.config || !D.config.inicioApp) return false; const a = idsFixos(), b = corrigeVencimentos(), c = lancaFixosCartao(); return a || b || c; }
+/* a sobra prevista na primeira abertura de cada mês, para comparar com a realizada em Mais › Indicadores */
+function guardaPrevisao() {
+  const k = T.mk(hoje()); D.previsoes = D.previsoes || {}; if (D.previsoes[k]) return false;
+  D.previsoes[k] = { em: br(hoje()), sobra: T.mesItensDe(Object.assign({}, D, { semEstimativas: false }), k).n.performance }; return true;
+}
+function sincroniza() { if (!D.config || !D.config.inicioApp) return false; const a = idsFixos(), b = corrigeVencimentos(), c = lancaFixosCartao(), d = guardaPrevisao(); return a || b || c || d; }
 /* o app fica aberto de um dia para o outro: ao voltar para a tela (ou à meia-noite com ele aberto), "hoje" é conferido de novo */
 function viraDia() {
   let h = br(new Date()); try { h = localStorage.getItem("eyeswide.hoje") || h; } catch (e) {}   /* a chave só existe nos testes */
@@ -143,6 +148,7 @@ const tiraIds = ids => { const fora = D.lancamentos.filter(l => ids.includes(l.i
 /* ---------- folha de lançamento ("+") ----------
    ordem: tipo → valor → descrição → data → onde pagou (seleção) → parcelas (só cartão, entra animada) → salvar */
 const F = { tipo: "gasto", valor: "", desc: "", cat: "", data: "", onde: null, parcelas: 1, modo: "total", editId: null, perguntaApagar: false, animaParc: false, animaOnde: false };
+const ehEstorno = l => norm(l.origem) === "estorno";
 const tipoDe = l => { const c = norm(l.categoria); return c === "entrada" ? "recebi" : c === "economia" ? "guardei" : "gasto"; };
 const ondeDe = l => norm(l.categoria) === "cartao" ? String(Math.max(0, D.cartoes.findIndex(c => norm(c.nome) === norm(l.cartao)))) : "debito";
 const noCartao = () => F.tipo === "gasto" && F.onde != null && F.onde !== "debito";
@@ -215,12 +221,12 @@ function folhaHtml() {
   const L = F.editId != null ? D.lancamentos.find(l => l.id === F.editId) : null;
   const ondes = ["debito"].concat(D.cartoes.map((c, i) => String(i)));
   const tipos = [["gasto", "Gastei"], ["recebi", "Recebi"], ["guardei", "Guardei"]];
-  const temIrmas = L && +L.totalParcelas > 1;
+  const temIrmas = L && +L.totalParcelas > 1, est = L && ehEstorno(L);   // estorno: só valor, nome, categoria e data mudam
   const rotulo = L ? "Salvar alterações" : F.tipo === "recebi" ? "Salvar entrada" : F.tipo === "guardei" ? "Salvar economia" : "Salvar saída";
   /* C-10: sem o botão fechar; o seletor de tipo ocupa a linha toda. Fecha tocando fora da folha (véu) ou com Escape */
   return `<div class="ew-pega" aria-hidden="true"></div>
-<div class="ew-fh"><div class="ew-seg ew-tipos seg ics" role="group" aria-label="Tipo" data-segid="ew-tipo">${tipos.map(([v, t]) => `<button type="button" data-ew="tipo" data-v="${v}" aria-pressed="${F.tipo === v}">${chipTipo(v)}<span>${t}</span></button>`).join("")}</div></div>
-${L ? `<h3 class="ew-edit-t">Editar lançamento</h3>` : ""}
+${est ? "" : `<div class="ew-fh"><div class="ew-seg ew-tipos seg ics" role="group" aria-label="Tipo" data-segid="ew-tipo">${tipos.map(([v, t]) => `<button type="button" data-ew="tipo" data-v="${v}" aria-pressed="${F.tipo === v}">${chipTipo(v)}<span>${t}</span></button>`).join("")}</div></div>`}
+${L ? `<h3 class="ew-edit-t">${est ? "Editar estorno" : "Editar lançamento"}</h3>` : ""}
 <div class="ew-valor ${vazioV() ? "vazio" : ""}"><span class="ew-rs">R$</span><span class="ew-vbox"><span class="ew-vm" aria-hidden="true">${esc(F.valor || "0,00")}</span><input id="ew-v" inputmode="numeric" pattern="[0-9]*" placeholder="0,00" autocomplete="off" aria-label="Valor" value="${esc(F.valor)}"></span></div>
 <label class="ew-campo ew-desc"><span class="ew-sr">${F.tipo === "recebi" ? "De onde veio? (opcional)" : F.tipo === "guardei" ? "Onde guardou? (opcional)" : "O que foi? (opcional)"}</span><input id="ew-d" autocomplete="off" enterkeyhint="done" placeholder="${F.tipo === "recebi" ? "De onde veio? (opcional)" : F.tipo === "guardei" ? "Onde guardou? (opcional)" : "O que foi? (opcional)"}" value="${esc(F.desc)}"></label>
 <div class="ew-sug" id="ew-sug">${sugHtml()}</div>
@@ -228,12 +234,13 @@ ${L ? `<h3 class="ew-edit-t">Editar lançamento</h3>` : ""}
 <div class="ew-dias" role="group" aria-label="Data">${[["hoje", "Hoje"], ["ontem", "Ontem"], ["outra", "Outra data"]].map(([v, t]) => { const on = v === "outra" ? F.outra : !F.outra && F.data === (v === "hoje" ? iso(hoje()) : isoOntem());
   return `<button type="button" data-ew="dia" data-v="${v}" aria-pressed="${on}">${t}</button>`; }).join("")}</div>
 ${F.outra ? `<label class="ew-campo ew-dt-l"><span class="ew-sr">Data</span><span class="ew-dt-box"><span class="ew-dt-txt" aria-hidden="true">${dataLonga(F.data)}</span><input id="ew-dt" type="date" value="${esc(F.data)}"></span></label>` : ""}
-${F.tipo === "gasto" ? `<div class="ew-ondeb ${F.animaOnde ? "entra" : ""}" id="ew-ondeb"><div class="ew-campo"><span>Onde pagou?</span></div>
+${F.tipo === "gasto" && !est ? `<div class="ew-ondeb ${F.animaOnde ? "entra" : ""}" id="ew-ondeb"><div class="ew-campo"><span>Onde pagou?</span></div>
   <div class="ew-onde" role="radiogroup" aria-label="Onde pagou">${ondes.map(o => `<button type="button" role="radio" data-ew="onde" data-o="${o}" aria-checked="${F.onde === o}" class="${F.onde === o ? "on" : ""}"><span class="ew-cdot ${o === "debito" ? "deb" : "pal-" + corDe(+o)}"></span><span>${o === "debito" ? "Débito / Pix" : esc(D.cartoes[+o].nome)}<small>${esc(ondeLabel(o))}</small></span></button>`).join("")}</div>
   ${noCartao() && !L ? parcHtml() : ""}</div>` : ""}
 ${temIrmas ? `<p class="ew-nota">Parcela ${L.parcela}/${L.totalParcelas}: a alteração vale só para esta parcela.</p>` : ""}
 <button type="button" class="ew-salvar ${vazioV() ? "vazio" : ""}" data-ew="salvar">${rotulo}</button>
 ${L ? "" : `<button type="button" class="ew-lnk ew-sim" data-ew="simular">Simular antes de lançar ›</button>`}
+${L && !est && norm(L.categoria) === "cartao" && +L.valor > 0 ? `<button type="button" class="ew-lnk ew-sim" data-ew="estorno">Registrar estorno ›</button>` : ""}
 ${L ? (F.perguntaApagar && temIrmas
   ? `<button type="button" class="ew-perigo" data-ew="apagar" data-q="uma">Apagar só esta parcela</button><button type="button" class="ew-perigo" data-ew="apagar" data-q="todas">Apagar as ${L.totalParcelas} parcelas</button>`
   : `<button type="button" class="ew-perigo" data-ew="apagar">Apagar</button>`) : ""}`;
@@ -242,7 +249,7 @@ const corDe = i => { const c = D.cartoes[i] && D.cartoes[i].cor; return c !== un
 function indiceDesc() {
   const m = new Map();
   D.lancamentos.forEach(l => {
-    if (l.origem === "onboarding" || !l.descricao) return;
+    if (l.origem === "onboarding" || ehEstorno(l) || !l.descricao) return;
     const k = norm(l.descricao), o = m.get(k) || { txt: l.descricao, n: 0, onde: ondeDe(l), tipo: tipoDe(l), id: 0 };
     o.n++; if ((+l.id || 0) >= o.id) { o.id = +l.id || 0; o.onde = ondeDe(l); o.tipo = tipoDe(l); o.txt = l.descricao; } m.set(k, o);
   });
@@ -312,6 +319,7 @@ function cliqueFolha(ev) {
     if (F.tipo === "gasto" && b.dataset.o && (b.dataset.o === "debito" || D.cartoes[+b.dataset.o])) { F.onde = b.dataset.o; if (!noCartao()) { F.parcelas = 1; F.modo = "total"; } F.animaParc = !antes && noCartao(); }
     trocaParcelas(antes); }
   else if (a === "salvar") salvar();
+  else if (a === "estorno") abreEstorno(F.editId);
   else if (a === "apagar") apagar(b.dataset.q);
 }
 function salvar() {
@@ -323,7 +331,7 @@ function salvar() {
   if (F.editId != null) {
     const l = D.lancamentos.find(x => x.id === F.editId); if (!l) return fechaFolha();
     const antes = JSON.parse(JSON.stringify(l));
-    l.valor = l.valorAssinado = v; l.descricao = F.desc.trim() || l.descricao; l.data = br(data); l.subcategoria = F.cat || "";
+    l.valor = v; l.valorAssinado = ehEstorno(l) ? -v : v; l.descricao = F.desc.trim() || l.descricao; l.data = br(data); l.subcategoria = F.cat || "";
     const catAntes = norm(l.categoria);
     if (F.tipo === "recebi") Object.assign(l, { categoria: "Entrada", cartao: "", vencimentoFatura: "", natureza: catAntes === "entrada" ? l.natureza : "Variável" });
     else if (F.tipo === "guardei") Object.assign(l, { categoria: "Economia", cartao: "", vencimentoFatura: "" });
@@ -409,7 +417,7 @@ function catEl() {
   if (!f) { const v = document.createElement("div"); v.id = "ew-cveu"; v.className = "v2-veu ew-cveu"; v.addEventListener("click", fechaCat); document.body.appendChild(v);
     f = document.createElement("div"); f.id = "ew-cfolha"; f.className = "v2-folha ew-cfolha"; f.setAttribute("role", "dialog"); f.setAttribute("aria-modal", "true"); document.body.appendChild(f);
     f.addEventListener("click", cliqueCat);
-    f.addEventListener("input", ev => { if (FC && FC.modo === "pag") { digitaPag(ev.target); return; } if (ev.target.id === "ew-cbusca") { FC.busca = ev.target.value; const l = $("ew-clista"); if (l) l.innerHTML = listaCat(); } });
+    f.addEventListener("input", ev => { if (FC && FC.modo === "pag") { digitaPag(ev.target); return; } if (FC && FC.modo === "est") { digitaEstorno(ev.target); return; } if (ev.target.id === "ew-cbusca") { FC.busca = ev.target.value; const l = $("ew-clista"); if (l) l.innerHTML = listaCat(); } });
     f.addEventListener("keydown", ev => { if (ev.key === "Enter" && ev.target.id === "ew-cnova") { ev.preventDefault(); confirmaNova(); } }); }
   return f;
 }
@@ -417,12 +425,13 @@ const catAberta = () => !!($("ew-cfolha") && $("ew-cfolha").classList.contains("
 const cabFolha = (t, s) => `<div class="v2-pega" aria-hidden="true"></div><div class="v2-fo-h"><span class="v2-li-t"><b>${t}</b><small>${s}</small></span><button type="button" class="v2-x" data-ewcat="fecha" aria-label="Fechar">✕</button></div>`;
 function abreCat(atual, escolhe) { FC = { modo: "cat", atual: atual || "", escolhe, busca: "", novo: false }; mostraCat(); }
 function mostraCat() {
-  const f = catEl(); f.setAttribute("aria-label", FC.modo === "rep" ? "Repetir um lançamento" : FC.modo === "pag" ? "Paguei a fatura" : "Categoria"); f.innerHTML = htmlCat();
+  const f = catEl(); f.setAttribute("aria-label", FC.modo === "rep" ? "Repetir um lançamento" : FC.modo === "pag" ? "Paguei a fatura" : FC.modo === "est" ? "Registrar estorno" : "Categoria"); f.innerHTML = htmlCat();
   $("ew-cveu").classList.add("on"); requestAnimationFrame(() => f.classList.add("on"));
 }
 function fechaCat() { const f = $("ew-cfolha"), v = $("ew-cveu"); if (f) f.classList.remove("on"); if (v) v.classList.remove("on"); FC = null; }
 function htmlCat() {
   if (FC.modo === "pag") return htmlPag();
+  if (FC.modo === "est") return htmlEstorno();
   if (FC.modo === "rep") return cabFolha("Repetir um lançamento", "Vai para " + esc(FC.destino)) + `<div class="v2-fo-l">${FC.itens.map((o, i) => `<button type="button" class="v2-fo-i ew-fo-b" data-ewcat="rep" data-i="${i}"><span class="v2-chip ${o.cr ? "cartao" : "diario"}" aria-hidden="true">${o.cr ? "C" : "D"}</span><span class="v2-li-t"><b>${esc(o.desc)}</b><small>${o.cr ? "Crédito" : "Débito"}${o.cat ? " · " + esc(o.cat) : ""} · ${esc(o.quando)}</small></span><span class="v2-li-v num">${fmt(o.v / 100)}</span></button>`).join("") || '<p class="v2-nota">Nenhum lançamento recente.</p>'}</div>`;
   if (FC.novo) return cabFolha("Nova categoria", "Ganha uma cor automática") + `<label class="ew-busca"><input id="ew-cnova" placeholder="Nome da categoria" autocomplete="off" enterkeyhint="done" value="${esc(FC.busca)}" aria-label="Nome da categoria"></label>
     <div class="ew-cbts"><button type="button" class="ob-voltar" data-ewcat="cancela">Cancelar</button><button type="button" class="ew-salvar" data-ewcat="cria">Criar</button></div>`;
@@ -444,6 +453,7 @@ function cliqueCat(ev) {
   else if (a === "cancela") { FC.novo = false; $("ew-cfolha").innerHTML = htmlCat(); }
   else if (a === "cria") confirmaNova();
   else if (a === "paga") salvaPag();
+  else if (a === "estorna") salvaEstorno();
   else if (a === "rep") { const o = FC.itens[+b.dataset.i], e = FC.escolhe; fechaCat(); if (e) e(o); }
 }
 
@@ -497,6 +507,34 @@ document.addEventListener("click", ev => {
   const p = (D.pagamentosFatura || []).find(y => String(y.id) === x.dataset.ewpagx); if (!p) return;
   tiraPag(p.id); aplica(); toast("Pagamento desfeito.", () => { D.pagamentosFatura.push(p); aplica(); });
 });
+
+/* ---------- estorno de uma compra no cartão ----------
+   Vira um lançamento negativo na fatura em que o crédito cai: abate a fatura, a sobra do mês dela e o gasto da categoria.
+   Numa compra parcelada, a loja costuma devolver o total de uma vez e as parcelas continuam vindo: por isso o valor sugerido é o total. */
+function abreEstorno(id) {
+  const l = D.lancamentos.find(x => x.id === id); if (!l) return;
+  const irmas = +l.totalParcelas > 1 ? D.lancamentos.filter(x => norm(x.descricao) === norm(l.descricao) && x.data === l.data && +x.totalParcelas === +l.totalParcelas && norm(x.cartao) === norm(l.cartao)) : [l];
+  FC = { modo: "est", l, valor: fmtIn(irmas.reduce((a, x) => a + num(x.valor), 0)), data: iso(hoje()) }; fechaFolha(); mostraCat();
+}
+const vencEstorno = () => { const c = D.cartoes.find(x => norm(x.nome) === norm(FC.l.cartao)) || D.cartoes[0], d = deIso(FC.data); return c && d ? vencParcela(d, c, 0) : null; };
+const notaEstorno = () => { const v = vencEstorno(); return v ? `<p class="ew-nota">Entra como crédito na fatura que vence em ${br(v)}.</p>` : ""; };
+function htmlEstorno() {
+  return cabFolha("Registrar estorno", esc(FC.l.descricao) + " · " + esc(FC.l.cartao)) + `<div class="ew-pag">
+    <label class="ew-campo"><span>Valor devolvido (R$)</span><input id="ew-es-v" ${CENT} autocomplete="off" value="${esc(FC.valor)}"></label>
+    <label class="ew-campo"><span>Data do estorno</span><input id="ew-es-d" type="date" max="${iso(hoje())}" value="${esc(FC.data)}"></label>
+    <div id="ew-es-n">${notaEstorno()}</div></div>
+    <div class="ew-cbts"><button type="button" class="ob-voltar" data-ewcat="fecha">Cancelar</button><button type="button" class="ew-salvar" data-ewcat="estorna">Salvar</button></div>`;
+}
+function digitaEstorno(e) { if (e.id === "ew-es-v") FC.valor = e.value; else if (e.id === "ew-es-d") { FC.data = e.value; $("ew-es-n").innerHTML = notaEstorno(); } }
+function salvaEstorno() {
+  const v = num(FC.valor), d = deIso(FC.data), venc = vencEstorno(), l = FC.l;
+  if (!(v > 0)) { toast("Digite o valor."); return; }
+  if (!venc || d > hoje()) { toast("Escolha a data do estorno, até hoje."); return; }
+  const id = novoId();
+  D.lancamentos.push({ id, data: br(d), descricao: "Estorno: " + l.descricao, valor: v, valorAssinado: -v, sinal: "-", categoria: "Cartão", subcategoria: l.subcategoria || "", natureza: "", cartao: l.cartao,
+    parcela: "", totalParcelas: "", vencimentoFatura: br(venc), origem: "Estorno", observacao: "estorno de uma compra de " + l.data, tags: "" });
+  fechaCat(); aplica(); toast("Estorno de " + fmt(v) + " · fatura " + br(venc).slice(0, 5), () => { tiraIds([id]); aplica(); });
+}
 
 /* ---------- telas cheias (por cima de tudo, com voltar próprio) ---------- */
 const VOLTA_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
@@ -560,7 +598,7 @@ document.addEventListener("click", ev => {
 /* ---------- "Colocar em dia" ----------
    Dias em falta: do dia seguinte ao último lançamento de verdade (onboarding, implantação e ajuste não contam; sem nenhum, desde o início do app)
    até ontem. Esses dias entram na média do dia a dia como zero. Linha que ninguém tocou é ignorada; zero digitado vira "Dia sem gasto". */
-const ORIG_NAO = ["onboarding", "implantacao", "ajuste", norm(ORIG_FIXO_CARTAO)];
+const ORIG_NAO = ["onboarding", "implantacao", "ajuste", "estorno", norm(ORIG_FIXO_CARTAO)];
 const pad2 = n => String(n).padStart(2, "0"), SEM3 = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 function diasEmFalta() {
   const h = hoje(), ini = T.parseData((D.config || {}).inicioApp || ""); if (!ini) return [];
@@ -700,10 +738,12 @@ let CATED = null;   // categoria sendo renomeada (ou "" para uma nova)
 function renderCategorias() {
   const sec = $("tab-categorias"); if (!sec) return;
   const usos = nome => D.lancamentos.filter(l => l.subcategoria === nome).length, fx = nome => (D.fixos || []).filter(f => f.subcategoria === nome).length;
+  const lim = nome => { const c = cats().find(x => x.nome === nome); return c && num(c.limite) > 0 ? num(c.limite) : 0; };
   const ed = nome => `<div class="v2-li ew-cat-ed"><input id="ew-cren" value="${esc(nome)}" placeholder="Nome da categoria" autocomplete="off" enterkeyhint="done" aria-label="Nome da categoria">
+    <label class="ew-cat-lim"><span>Limite por mês (opcional)</span><input id="ew-clim" ${CENT} autocomplete="off" value="${lim(nome) ? fmtIn(lim(nome)) : ""}"></label>
     <button type="button" class="ew-cat-bt" data-ewcg="cancela">Cancelar</button><button type="button" class="ew-cat-bt ok" data-ewcg="salva">Salvar</button></div>`;
-  sec.innerHTML = topoApp("Categorias") + `<p class="v2-sub2">Categoria é opcional em qualquer lançamento. Toque para renomear; apagar leva os lançamentos para "Sem categoria".</p>
-    <div class="v2-lista ew-cats">${cats().map((c, i) => CATED === c.nome ? ed(c.nome) : `<div class="v2-li ew-cat-li"><button type="button" class="ew-cat-n" data-ewcg="ren" data-i="${i}">${dotCat(c.nome)}<span class="v2-li-t"><b>${esc(c.nome)}</b><small>${usos(c.nome)} ${usos(c.nome) === 1 ? "lançamento" : "lançamentos"}${fx(c.nome) ? " · " + fx(c.nome) + (fx(c.nome) === 1 ? " conta fixa" : " contas fixas") : ""}</small></span></button>
+  sec.innerHTML = topoApp("Categorias") + `<p class="v2-sub2">Categoria é opcional em qualquer lançamento. Toque para mudar o nome ou definir um limite por mês; apagar leva os lançamentos para "Sem categoria".</p>
+    <div class="v2-lista ew-cats">${cats().map((c, i) => CATED === c.nome ? ed(c.nome) : `<div class="v2-li ew-cat-li"><button type="button" class="ew-cat-n" data-ewcg="ren" data-i="${i}">${dotCat(c.nome)}<span class="v2-li-t"><b>${esc(c.nome)}</b><small>${usos(c.nome)} ${usos(c.nome) === 1 ? "lançamento" : "lançamentos"}${fx(c.nome) ? " · " + fx(c.nome) + (fx(c.nome) === 1 ? " conta fixa" : " contas fixas") : ""}${lim(c.nome) ? " · limite " + fmt(lim(c.nome)) : ""}</small></span></button>
       <button type="button" class="ew-cat-del" data-ewcg="apaga" data-i="${i}" aria-label="Apagar ${esc(c.nome)}">${ICM.zerar}</button></div>`).join("")}
       ${CATED === "" ? ed("") : `<button type="button" class="v2-li ew-cat-n ew-cnova-b" data-ewcg="nova"><span class="ew-cdt mais" aria-hidden="true">+</span><span class="v2-li-t"><b>Nova categoria</b></span></button>`}</div>`;
   const i = $("ew-cren"); if (i) { i.focus(); i.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); salvaCatEd(); } }); }
@@ -712,9 +752,10 @@ function salvaCatEd() {
   const nome = String(($("ew-cren") || {}).value || "").trim().replace(/\s+/g, " ");
   if (!nome) { toast("Dê um nome para a categoria."); return; }
   if (cats().some(c => c.nome !== CATED && norm(c.nome) === norm(nome))) { toast("Já existe uma categoria com esse nome."); return; }
-  if (CATED === "") criaCat(nome);
+  const limite = num(($("ew-clim") || {}).value) || "";
+  if (CATED === "") { criaCat(nome); cats().find(c => c.nome === nome).limite = limite; }
   else { const c = cats().find(x => x.nome === CATED), ant = CATED;
-    c.nome = nome; D.lancamentos.forEach(l => { if (l.subcategoria === ant) l.subcategoria = nome; }); (D.fixos || []).forEach(f => { if (f.subcategoria === ant) f.subcategoria = nome; }); }
+    c.nome = nome; c.limite = limite; D.lancamentos.forEach(l => { if (l.subcategoria === ant) l.subcategoria = nome; }); (D.fixos || []).forEach(f => { if (f.subcategoria === ant) f.subcategoria = nome; }); }
   CATED = null; aplica();
 }
 function apagaCat(i) {
@@ -736,6 +777,23 @@ document.addEventListener("click", ev => {
 const PERIODOS = [[30, "Último mês"], [90, "Últimos 3 meses"], [365, "Último ano"]];
 let GCP = 30;
 const periodoDe = n => { const h = hoje(); return { desde: new Date(h.getFullYear(), h.getMonth(), h.getDate() - (n - 1)), ate: h, rot: (PERIODOS.find(p => p[0] === n) || [0, ""])[1] }; };
+/* limite por categoria: quanto já foi, e se o ritmo deste mês estoura (o ritmo só vale a partir do dia 5, antes é ruído) */
+function limites() {
+  const cs = cats().filter(c => num(c.limite) > 0); if (!cs.length) return [];
+  const G = EW.ritmoCat(), hd = hoje().getDate();
+  return cs.map(c => { const L = num(c.limite), g = G.get(c.nome) || { total: 0, fixo: 0, porDia: 0, previsto: 0 }, o = { nome: c.nome, cor: c.cor, L, gasto: g.total };
+    if (g.total > L) return Object.assign(o, { nivel: "c", txt: "passou " + fmt(r2(g.total - L)) + " do limite" });
+    if (hd >= 5 && g.previsto > L) return Object.assign(o, { nivel: "w", txt: "nesse ritmo, estoura dia " + Math.max(hd, Math.ceil((L - g.fixo) / g.porDia)) });
+    return Object.assign(o, { nivel: "", txt: "restam " + fmt(r2(L - g.total)) }); });
+}
+function bannerLimites() {
+  const tr = $("tab-resumo"), pe = $("ew-hoje") || (tr && tr.querySelector(".v2-hero")); if (!pe || $("ew-lim-av")) return;
+  const ls = limites().filter(x => x.nivel).sort((a, b) => a.nivel.localeCompare(b.nivel)); if (!ls.length) return;
+  pe.insertAdjacentHTML("afterend", `<button type="button" class="v2-linha" id="ew-lim-av" data-go="gastoscat"><span><b>${esc(ls[0].nome)}: ${ls[0].txt}</b><small>${ls.length > 1 ? "e mais " + (ls.length - 1) + (ls.length === 2 ? " categoria" : " categorias") + " no limite" : "gasto do mês " + fmt(ls[0].gasto) + " de " + fmt(ls[0].L)}</small></span><span class="chev" aria-hidden="true">›</span></button>`);
+}
+const limitesHtml = () => { const ls = limites(); return `<div class="v2-sec2">LIMITES DESTE MÊS</div>` + (ls.length ? `<div class="v2-lista ew-gc-l" id="ew-lims">${ls.map(x => `<div class="v2-li ew-gc-li"><span class="ew-gc-t">${dotCat(x.nome)}<span class="v2-li-t"><b>${esc(x.nome)}</b><small class="${x.nivel === "c" ? "neg" : x.nivel === "w" ? "wrn" : ""}">${x.txt}</small></span><span class="v2-li-v num">${fmt(x.gasto)}<small> de ${fmt(x.L)}</small></span></span>
+    <span class="ew-gc-b" aria-hidden="true"><i class="c${+x.cor % NCOR}" style="width:${Math.max(0, Math.min(100, x.gasto / x.L * 100)).toFixed(1)}%"></i></span></div>`).join("")}</div>`
+  : `<p class="v2-nota">Defina quanto quer gastar por mês em cada categoria e o app avisa antes de estourar.</p>`) + `<button type="button" class="ew-lnk" data-go="categorias">${ls.length ? "Mudar limites" : "Definir limites"} ›</button>`; };
 function renderGastosCat() {
   const sec = $("tab-gastoscat"); if (!sec || !EW.R) return;
   const p = periodoDe(GCP), ls = EW.gastosPorCat(p.desde, p.ate), tot = r2(ls.reduce((a, x) => a + x.total, 0));
@@ -744,8 +802,9 @@ function renderGastosCat() {
   sec.innerHTML = topoApp("Gastos por categoria") + `<div class="ew-seg seg ew-gc-per" role="group" aria-label="Período" data-segid="ew-gc">${PERIODOS.map(([n, t]) => `<button type="button" data-ewgp="${n}" aria-pressed="${GCP === n}">${t}</button>`).join("")}</div>
     <div class="v2-ph ew-gc-h"><span class="v2-ph-l">Gasto lançado · de ${br(p.desde).slice(0, 5)} a ${br(p.ate).slice(0, 5)}</span><b class="v2-ph-v num" id="ew-gc-tot">${fmt(tot)}</b></div>
     ${ls.length ? `<div class="v2-lista ew-gc-l">${ls.map(x => `<button type="button" class="v2-li ew-gc-li" data-ewgc="${esc(x.cat)}"><span class="ew-gc-t">${dotCat(x.cat)}<span class="v2-li-t"><b>${esc(x.cat || "Sem categoria")}</b><small>${x.n} ${x.n === 1 ? "lançamento" : "lançamentos"} · ${tot ? Math.round(x.total / tot * 100) : 0}%</small></span><span class="v2-li-v num">${fmt(x.total)}</span><span class="chev" aria-hidden="true">›</span></span>
-      <span class="ew-gc-b" aria-hidden="true"><i class="${x.cat ? "c" + (((cats().find(c => c.nome === x.cat) || {}).cor ?? 0) % NCOR) : "sem"}" style="width:${mx ? (x.total / mx * 100).toFixed(1) : 0}%"></i></span></button>`).join("")}</div>`
+      <span class="ew-gc-b" aria-hidden="true"><i class="${x.cat ? "c" + (((cats().find(c => c.nome === x.cat) || {}).cor ?? 0) % NCOR) : "sem"}" style="width:${mx > 0 ? Math.max(0, x.total / mx * 100).toFixed(1) : 0}%"></i></span></button>`).join("")}</div>`
       : `<p class="v2-mv-vazio">Nenhum gasto lançado nesse período.</p>`}
+    ${limitesHtml()}
     <p class="v2-nota">Conta só o gasto lançado: dia a dia, cartão (pela data da compra) e contas fixas pagas. Estimativas, Recebi e Guardei ficam de fora.</p>`;
 }
 document.addEventListener("click", ev => {
@@ -813,7 +872,11 @@ const PASSOS = ["intro", "renda", "saldo", "fixos", "diario", "cartoes", "fatura
 const passoVizinho = dir => { let p = OB.passo + dir; if (PASSOS[p] === "faturas" && !(OB.temCartao && OB.cartoes.length)) p += dir; return Math.max(0, Math.min(PASSOS.length - 1, p)); };
 const OB = { passo: 0, rendas: [{ desc: "Salário", valor: "", dia: "" }], saldo: "", negativo: false, fixos: [], diario: "", temCartao: null, cartoes: [], guardar: null, metaModo: "%", meta: "", editando: false, erro: "" };
 const fechSugerido = v => v ? ((v - 7 - 1 + 31) % 31) + 1 : "";
-const rendaTotal = () => OB.rendas.reduce((a, r) => a + num(r.valor), 0);
+const rendaTotal = () => OB.rendas.reduce((a, r) => a + (+r.anual ? 0 : num(r.valor)), 0);   // o que cai uma vez por ano não conta como renda do mês
+/* "Repete": todo mês ou uma vez por ano, num mês (IPVA, matrícula, 13º, assinatura anual) */
+const campoRepete = (k, v) => `<label class="ew-campo"><span>Repete</span><select data-f="${k}"><option value="">Todo mês</option>${MESL.map((m, i) => `<option value="${i + 1}" ${+v === i + 1 ? "selected" : ""}>Uma vez por ano, em ${m}</option>`).join("")}</select></label>`;
+const contaMes = ls => { const n = ls.filter(f => num(f.valor) > 0), a = n.filter(f => +f.anual).length; return [n.length, n.filter(f => !+f.anual).reduce((t, f) => t + num(f.valor), 0), a]; };
+const resumoFixos = (ls, um, varios) => { const [n, t, a] = contaMes(ls); return n ? n + " " + (n === 1 ? um : varios) + " · " + fmt(t) + " por mês" + (a ? " · " + a + (a === 1 ? " anual" : " anuais") : "") : "nenhuma"; };
 function obEl() { let o = $("ew-ob"); if (!o) { o = document.createElement("div"); o.id = "ew-ob"; o.setAttribute("role", "dialog"); o.setAttribute("aria-label", "Configuração inicial"); document.body.appendChild(o);
   o.addEventListener("click", obClique); o.addEventListener("input", obDigita); } return o; }
 function abreOnboarding(editando) {
@@ -829,14 +892,15 @@ function voltaEditar() { fechaOnboarding(); preencheOB(); renderEditar(); }
 const EDITAVEIS = [
   ["renda", "Renda fixa", () => fmt(rendaTotal()) + " por mês"],
   ["saldo", "Saldo da conta hoje", () => fmt(num(OB.saldo) * (OB.negativo ? -1 : 1))],
-  ["fixos", "Contas fixas", () => { const n = OB.fixos.filter(f => num(f.valor) > 0).length; return n ? n + (n === 1 ? " conta · " : " contas · ") + fmt(OB.fixos.reduce((a, f) => a + num(f.valor), 0)) : "nenhuma"; }],
+  ["fixos", "Contas fixas", () => resumoFixos(OB.fixos, "conta", "contas")],
   ["diario", "Gasto do dia a dia", () => num(OB.diario) ? fmt(num(OB.diario)) + " por mês (ponto de partida)" : "não informado"],
+  ["assin", "Assinaturas do cartão", () => D.cartoes.length ? resumoFixos(OB.assin, "assinatura", "assinaturas") : "sem cartão cadastrado"],
   ["cartoes", "Cartões", () => OB.temCartao && OB.cartoes.length ? OB.cartoes.map(c => c.nome).join(", ") : "nenhum"],
   ["meta", "Meta de economia", () => OB.guardar && num(OB.meta) ? String(OB.meta).replace(".", ",") + "% da renda" : "nenhuma"]
 ];
 /* UI v2: cabeçalho das telas secundárias (o mesmo do painel: voltar 44px + título) */
 const topoApp = (tit, para) => `<div class="v2-mv-top v2-sec-top"><button type="button" class="v2-mv-x voltar" data-go="${para || "mais"}" aria-label="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 class="v2-mv-t">${tit}</h1></div>`;
-const EDIT_CHIP = { renda: ["entrada", "+"], saldo: ["neu", "="], fixos: ["saida", "−"], diario: ["diario", "D"], cartoes: ["cartao", "C"], meta: ["economia", "%"] };
+const EDIT_CHIP = { renda: ["entrada", "+"], saldo: ["neu", "="], fixos: ["saida", "−"], diario: ["diario", "D"], assin: ["cartao", "A"], cartoes: ["cartao", "C"], meta: ["economia", "%"] };
 function renderEditar() {
   const sec = $("tab-editar"); if (!sec) return;
   sec.innerHTML = topoApp("Editar") + `<p class="v2-sub2">Toque no que quer mudar. Só o item escolhido é salvo.</p>
@@ -845,9 +909,11 @@ function renderEditar() {
 function preencheOB() {
   const fx = D.fixos || [], cfg = D.config || {};
   const ent = fx.filter(f => norm(f.categoria) === "entrada" && norm(f.natureza) === "fixa" && norm(f.ativo) !== "nao");
-  OB.rendas = ent.length ? ent.map(f => ({ desc: f.descricao, valor: fmtIn(f.valor), dia: vm(f.diaCobranca), id: f.id })) : [{ desc: "Salário", valor: "", dia: "" }];
+  OB.rendas = ent.length ? ent.map(f => ({ desc: f.descricao, valor: fmtIn(f.valor), dia: vm(f.diaCobranca), anual: vm(f.mesAnual || ""), id: f.id })) : [{ desc: "Salário", valor: "", dia: "" }];
   OB.fixos = fx.filter(f => norm(f.categoria) === "saida" && norm(f.ativo) !== "nao").map(f => { const fm = T.parseData(f.fim);
-    return { desc: f.descricao, valor: fmtIn(f.valor), dia: vm(f.diaCobranca), varia: norm(f.valorVariavel) === "sim", fim: fm ? iso(fm).slice(0, 7) : "", cat: f.subcategoria || "", id: f.id }; });
+    return { desc: f.descricao, valor: fmtIn(f.valor), dia: vm(f.diaCobranca), varia: norm(f.valorVariavel) === "sim", fim: fm ? iso(fm).slice(0, 7) : "", cat: f.subcategoria || "", anual: vm(f.mesAnual || ""), id: f.id }; });
+  OB.assin = fx.filter(f => norm(f.categoria) === "cartao" && norm(f.ativo) !== "nao" && !assinAcabou(f)).map(f => { const fm = T.parseData(f.fim);
+    return { desc: f.descricao, valor: fmtIn(f.valor), cartao: Math.max(0, D.cartoes.findIndex(c => norm(c.nome) === norm(f.cartao))), varia: norm(f.valorVariavel) === "sim", fim: fm ? iso(fm).slice(0, 7) : "", anual: vm(f.mesAnual || ""), id: f.id }; });
   let sh = null; try { sh = T.simular(D, [], { meses: 1 }).saldoHoje; } catch (e) {}
   if (sh != null) sh = Math.round(sh * 100) / 100; OB.saldoAntes = sh; OB.saldo = sh != null ? fmtIn(Math.abs(sh)) : ""; OB.negativo = sh != null && sh < 0;
   OB.diario = cfg.diarioMensal ? fmtIn(cfg.diarioMensal) : "";
@@ -856,7 +922,7 @@ function preencheOB() {
   OB.guardar = !cfg.semMeta; OB.metaModo = "%"; OB.meta = cfg.semMeta ? "" : vm(cfg.metaEconomia || "");
 }
 function obDesenha(dir) {
-  const o = obEl(), p = PASSOS[OB.passo], tot = PASSOS.length - 1;
+  const o = obEl(), p = OB.unico || PASSOS[OB.passo], tot = PASSOS.length - 1;
   if (OB.unico) {
     o.innerHTML = `<div class="ob-top"><div class="ob-cab"><button type="button" class="ob-volta-l" data-ob="escolha">‹ Editar</button></div></div>
       <div class="ob-corpo ${dir > 0 ? "ent" : "vol"}">${PASSO[p]()}<div class="ob-erro" role="alert">${esc(OB.erro)}</div></div>
@@ -883,7 +949,7 @@ const PASSO = {
   renda: () => `<h1>Quanto você recebe por mês?</h1><p class="ob-sub">Só a renda fixa: salário, pró-labore, aposentadoria. Dinheiro extra você lança quando entrar.</p>
     ${OB.rendas.map((r, i) => `<div class="ob-item">${OB.rendas.length > 1 ? `<button type="button" class="x" data-ob="tira" data-l="rendas" data-i="${i}" aria-label="Remover">×</button>` : ""}
       ${campo("Nome", `data-f="rendas.${i}.desc" autocomplete="off"`, r.desc)}
-      <div class="ew-linha">${campo("Valor por mês (R$)", `data-f="rendas.${i}.valor" ${CENT}`, r.valor)}${campo("Dia que cai", `data-f="rendas.${i}.dia" inputmode="numeric" placeholder="5"`, r.dia)}</div></div>`).join("")}
+      <div class="ew-linha">${campo("Valor por mês (R$)", `data-f="rendas.${i}.valor" ${CENT}`, r.valor)}${campo("Dia que cai", `data-f="rendas.${i}.dia" inputmode="numeric" placeholder="5"`, r.dia)}</div>${campoRepete(`rendas.${i}.anual`, r.anual)}</div>`).join("")}
     <button type="button" class="ob-add" data-ob="add" data-l="rendas">+ Outra renda fixa</button>`,
   saldo: () => `<h1>Quanto você tem na conta hoje?</h1><p class="ob-sub">Pode ser aproximado. É daqui que o app projeta seu saldo dia a dia, e você corrige quando quiser.</p>
     <div class="ew-valor"><span>R$</span><input data-f="saldo" ${CENT} aria-label="Saldo na conta" value="${esc(OB.saldo)}"></div>
@@ -892,11 +958,22 @@ const PASSO = {
     ${OB.fixos.map((f, i) => `<div class="ob-item"><button type="button" class="x" data-ob="tira" data-l="fixos" data-i="${i}" aria-label="Remover">×</button>
       ${campo("Nome", `data-f="fixos.${i}.desc" autocomplete="off" placeholder="Aluguel"`, f.desc)}
       <div class="ew-linha">${campo("Valor (R$)", `data-f="fixos.${i}.valor" ${CENT}`, f.valor)}${campo("Dia que vence", `data-f="fixos.${i}.dia" inputmode="numeric" placeholder="10"`, f.dia)}</div>
+      ${campoRepete(`fixos.${i}.anual`, f.anual)}
       <label class="sw-l"><span>O valor muda um pouco todo mês</span><input type="checkbox" data-f="fixos.${i}.varia" ${f.varia ? "checked" : ""} style="width:22px;height:22px"></label>
       ${campo("Termina em (opcional: mês da última cobrança)", `data-f="fixos.${i}.fim" type="month" min="${iso(hoje()).slice(0, 7)}"`, f.fim || "")}
       <button type="button" class="ew-catl ob-catl" data-ob="cat" data-i="${i}"><span class="ew-catl-r">Categoria (opcional)</span><span class="ew-catl-v ${f.cat ? "on" : ""}">${f.cat ? dotCat(f.cat) + esc(f.cat) : "Sem categoria"}</span><span class="chev" aria-hidden="true">›</span></button></div>`).join("")}
     <button type="button" class="ob-add" data-ob="add" data-l="fixos">+ Adicionar conta fixa</button>
     ${OB.fixos.length ? "" : `<p class="ew-nota">Não tem nenhuma? Pode continuar.</p>`}`,
+  /* só na edição: os fixos de cartão, sem precisar refazer a implantação da fatura */
+  assin: () => !D.cartoes.length ? `<h1>Assinaturas do cartão</h1><p class="ob-sub">Cadastre um cartão primeiro, em Editar › Cartões.</p>` : `<h1>O que o cartão cobra todo mês?</h1><p class="ob-sub">Streaming, academia, seguro. O valor novo vale nas faturas que ainda vão vencer; nas que já venceram, nada muda.</p>
+    ${OB.assin.map((f, i) => `<div class="ob-item"><button type="button" class="x" data-ob="tira" data-l="assin" data-i="${i}" aria-label="Remover ${esc(f.desc)}">×</button>
+      ${campo("Nome", `data-f="assin.${i}.desc" autocomplete="off" placeholder="Netflix"`, f.desc)}
+      ${campo("Valor (R$)", `data-f="assin.${i}.valor" ${CENT}`, f.valor)}
+      ${D.cartoes.length > 1 ? `<label class="ew-campo"><span>Cartão</span><select data-f="assin.${i}.cartao">${D.cartoes.map((c, j) => `<option value="${j}" ${+f.cartao === j ? "selected" : ""}>${esc(c.nome)}</option>`).join("")}</select></label>` : ""}
+      ${campoRepete(`assin.${i}.anual`, f.anual)}
+      ${campo("Última fatura com ela (opcional)", `data-f="assin.${i}.fim" type="month" min="${iso(hoje()).slice(0, 7)}"`, f.fim || "")}</div>`).join("")}
+    <button type="button" class="ob-add" data-ob="add" data-l="assin">+ Adicionar assinatura</button>
+    <p class="ew-nota">Cancelou, mas ela ainda vem na próxima fatura? Em vez de remover, preencha "Última fatura com ela".</p>`,
   diario: () => `<h1>Quanto você gasta por mês no dia a dia?</h1><p class="ob-sub">Mercado, Uber, delivery, farmácia… no débito e no Pix. Um chute serve.</p>
     <div class="ew-valor"><span>R$</span><input data-f="diario" ${CENT} aria-label="Gasto mensal do dia a dia" value="${esc(OB.diario)}"></div>
     <p class="ew-nota">É só o ponto de partida. Conforme você lança, o app troca esse número pelo seu gasto real. Se você estiver gastando mais do que disse, ele ajusta na hora e te avisa.</p>`,
@@ -917,7 +994,7 @@ const PASSO = {
     ${OB.guardar ? `<div class="ew-campo" style="margin-top:16px"><span>Quanto?</span><div class="ew-seg"><button type="button" data-ob="modo" data-v="%" aria-pressed="${OB.metaModo === "%"}">% da renda</button><button type="button" data-ob="modo" data-v="R$" aria-pressed="${OB.metaModo === "R$"}">Valor em R$</button></div></div>
       <div class="ew-valor"><span>${OB.metaModo === "%" ? "%" : "R$"}</span><input data-f="meta" ${OB.metaModo === "%" ? 'inputmode="decimal" placeholder="10"' : CENT} aria-label="Meta" value="${esc(OB.meta)}"></div>
       <p class="ob-res" id="ob-res">${v ? (OB.metaModo === "%" ? "= " + fmt(val) + " por mês" : "= " + pct.toFixed(1).replace(".", ",") + "% da sua renda fixa") : ""}</p>` : ""}`; },
-  fim: () => { const rt = rendaTotal(), ft = OB.fixos.reduce((a, f) => a + num(f.valor), 0);
+  fim: () => { const rt = rendaTotal(), ft = contaMes(OB.fixos)[1];
     return `<div class="ob-marca"><span class="sym">${OLHO}</span><b>Tudo pronto<i>.</i></b></div>
     <ul class="ob-pontos">
       <li><span class="n">R$</span><span><b>Renda fixa:</b> ${fmt(rt)} por mês</span></li>
@@ -933,7 +1010,8 @@ function obDigita(ev) {
   if (k === "meta") { const r = $("ob-res"); if (r) { const rt = rendaTotal(), v = num(OB.meta); r.textContent = v ? (OB.metaModo === "%" ? "= " + fmt(rt * v / 100) + " por mês" : "= " + (rt ? (v / rt * 100) : 0).toFixed(1).replace(".", ",") + "% da sua renda fixa") : ""; } }
 }
 function valida() {
-  const p = PASSOS[OB.passo];
+  const p = OB.unico || PASSOS[OB.passo];
+  if (p === "assin") for (const f of OB.assin) { if (!String(f.desc).trim()) return "Dê um nome para cada assinatura."; if (!(num(f.valor) > 0)) return "Digite o valor de \"" + f.desc + "\"."; }
   if (p === "renda") { for (const r of OB.rendas) { if (num(r.valor) > 0 && !dia(r.dia)) return "Diga em que dia cai a renda (de 1 a 31)."; }
     if (!OB.rendas.some(r => num(r.valor) > 0)) return "Informe pelo menos uma renda fixa. Se não tiver, coloque a média que costuma receber."; }
   if (p === "saldo" && String(OB.saldo).trim() === "") return "Informe o saldo, mesmo aproximado (pode ser 0).";
@@ -949,13 +1027,14 @@ function obClique(ev) {
   const b = ev.target.closest("[data-ob]"); if (!b) return;
   const a = b.dataset.ob;
   if (a === "prox") { OB.erro = valida(); if (OB.erro) { obDesenhaErro(); return; }
+    if (OB.unico === "assin") return salvaAssin();
     if (OB.unico || PASSOS[OB.passo] === "fim") return conclui();
     OB.passo = passoVizinho(1); obDesenha(1); }
   else if (a === "escolha") voltaEditar();
   else if (a === "guia") guiaVai(b.dataset.v);
   else if (a === "volta") { if (b.dataset.sair) { fechaOnboarding(); return; } OB.erro = ""; OB.passo = passoVizinho(-1); obDesenha(-1); }
   else if (a === "add") { const l = b.dataset.l;
-    OB[l].push(l === "rendas" ? { desc: "", valor: "", dia: "" } : l === "fixos" ? { desc: "", valor: "", dia: "", varia: false } : { nome: "", cor: OB.cartoes.length % 6, venc: "", fech: "", ultima: "" });
+    OB[l].push(l === "rendas" ? { desc: "", valor: "", dia: "" } : l === "fixos" ? { desc: "", valor: "", dia: "", varia: false } : l === "assin" ? { desc: "", valor: "", cartao: 0, varia: false, fim: "", anual: "" } : { nome: "", cor: OB.cartoes.length % 6, venc: "", fech: "", ultima: "" });
     OB.erro = ""; obDesenha(0); const its = $("ew-ob").querySelectorAll(".ob-item"); const u = its[its.length - 1]; if (u) { u.scrollIntoView({ block: "center" }); const i = u.querySelector("input"); if (i) i.focus(); } }
   else if (a === "tira") { OB[b.dataset.l].splice(+b.dataset.i, 1); obDesenha(0); }
   else if (a === "cartao") { OB.temCartao = b.dataset.v === "1"; if (OB.temCartao && !OB.cartoes.length) OB.cartoes.push({ nome: "", cor: 0, venc: "", fech: "", ultima: "" }); OB.erro = ""; obDesenha(0); }
@@ -970,19 +1049,40 @@ function fechaOnboarding() { const o = $("ew-ob"); if (o) { o.style.transition =
 function ultimoVenc(c) { const r = regra(c), v1 = T.vencimentoDe(hoje(), r); return noMes(v1.getFullYear(), v1.getMonth() - 1, r.venc); }
 const ultimaFaturaTxt = c => { const v = dia(c.venc); if (!v) return ""; const ant = ultimoVenc({ fechamento: dia(c.fech) || fechSugerido(v), fechamentoFevereiro: Math.min(28, dia(c.fech) || fechSugerido(v)), vencimento: v });
   return (ant < hoje() ? "venceu em " : "vence em ") + br(ant); };
+/* mês da fatura em aberto do cartão de uma assinatura ("2026-11") e se ela já terminou antes dele */
+const mesAberto = nome => T.mk(vencAberta(D.cartoes.find(c => norm(c.nome) === norm(nome)) || D.cartoes[0]));
+const assinAcabou = f => { const fm = T.parseData(f.fim); return !!fm && !!D.cartoes.length && T.mk(fm) < mesAberto(f.cartao); };
+function renomeiaFixos(nomes) {   // Map id → nome novo: os pagamentos já feitos continuam ligados pelo id
+  const trocou = new Set([...nomes].filter(([id, n]) => { const f = D.fixos.find(x => x.id === id); return f && f.descricao !== n; }).map(([id]) => id));
+  if (trocou.size) { const de = new Map(T.vinculoIds(D)); D.lancamentos.forEach(l => { if (trocou.has(de.get(l.id))) l.fixoId = de.get(l.id); }); }
+}
+function salvaAssin() {
+  const fimDe = (mes, c) => { if (!/^\d{4}-\d{2}$/.test(mes || "")) return ""; const [y, m] = mes.split("-").map(Number); return br(noMes(y, m - 1, dia(c.vencimento) || 1)); };
+  renomeiaFixos(new Map(OB.assin.filter(a => a.id).map(a => [a.id, String(a.desc).trim()])));
+  const ficam = new Map(OB.assin.filter(a => a.id).map(a => [a.id, a]));
+  const poe = (f, a) => { const c = D.cartoes[+a.cartao] || D.cartoes[0]; return Object.assign(f, { descricao: String(a.desc).trim(), valor: num(a.valor), cartao: c.nome, fim: fimDe(a.fim, c), mesAnual: +a.anual || "" }); };
+  D.fixos = D.fixos.filter(f => { if (norm(f.categoria) !== "cartao" || norm(f.ativo) === "nao" || assinAcabou(f)) return true;
+    const a = ficam.get(f.id); if (a) { poe(f, a); return true; }
+    /* removida: sai da fatura em aberto em diante; numa fatura que já fechou ela continua (foi cobrada) */
+    const [y, m] = mesAberto(f.cartao).split("-").map(Number), ult = new Date(y, m - 2, 1), ini = T.parseData(f.inicio);
+    if (ini && T.mk(ini) > T.mk(ult)) return false;
+    f.fim = br(ult); return true; })
+    .concat(OB.assin.filter(a => !a.id).map(a => { const f = poe({ valorVariavel: "Não", tolerancia: 0, categoria: "Cartão", subcategoria: "", natureza: "Fixa", diaCobranca: "", ativo: "Sim" }, a); f.inicio = "01/" + mesAberto(f.cartao).split("-").reverse().join("/"); return f; }));
+  fechaOnboarding(); aplica(); toast("Alteração salva."); preencheOB(); renderEditar();
+}
 function conclui() {
   const h = hoje(), y = h.getFullYear(), m = h.getMonth(), ini1 = br(new Date(y, m, 1));
   const antigos = new Map((D.fixos || []).filter(f => f.id).map(f => [f.id, f]));
   const fimDe = (mes, d) => { if (!mes || !/^\d{4}-\d{2}$/.test(mes)) return ""; const [fy, fm] = mes.split("-").map(Number); return br(noMes(fy, fm - 1, d || 1)); };
-  const fixo = (id, desc, valor, d, cat, varia, fimMes, sub) => { const a = OB.editando && id ? antigos.get(id) : null; return { ...(a ? { id: a.id } : {}), descricao: desc, valor, valorVariavel: varia ? "Sim" : "Não", tolerancia: varia ? 10 : 0,
-    categoria: cat, subcategoria: sub || "", natureza: "Fixa", diaCobranca: d, cartao: "", inicio: a && a.inicio ? a.inicio : ini1, fim: fimDe(fimMes, d), ativo: "Sim" }; };
-  const rendas = OB.rendas.filter(r => num(r.valor) > 0).map(r => fixo(r.id, String(r.desc).trim() || "Renda", num(r.valor), dia(r.dia), "Entrada", false));
-  const contas = OB.fixos.filter(f => num(f.valor) > 0).map(f => fixo(f.id, String(f.desc).trim(), num(f.valor), dia(f.dia), "Saída", !!f.varia, f.fim, f.cat));
+  const fixo = (id, desc, valor, d, cat, varia, fimMes, sub, anual) => { const a = OB.editando && id ? antigos.get(id) : null; return { ...(a ? { id: a.id } : {}), descricao: desc, valor, valorVariavel: varia ? "Sim" : "Não", tolerancia: varia ? 10 : 0,
+    categoria: cat, subcategoria: sub || "", natureza: "Fixa", diaCobranca: d, cartao: "", inicio: a && a.inicio ? a.inicio : ini1, fim: fimDe(fimMes, d), mesAnual: +anual || "", ativo: "Sim" }; };
+  const rendas = OB.rendas.filter(r => num(r.valor) > 0).map(r => fixo(r.id, String(r.desc).trim() || "Renda", num(r.valor), dia(r.dia), "Entrada", false, "", "", r.anual));
+  const contas = OB.fixos.filter(f => num(f.valor) > 0).map(f => fixo(f.id, String(f.desc).trim(), num(f.valor), dia(f.dia), "Saída", !!f.varia, f.fim, f.cat, f.anual));
   const cartoes = (OB.temCartao ? OB.cartoes : []).map(c => { const v = dia(c.venc), fe = dia(c.fech) || fechSugerido(v);
     /* na edição, o que a tela não mostra (implantação da fatura, por exemplo) continua como estava */
     const ant = OB.editando && c.orig ? D.cartoes.find(x => norm(x.nome) === norm(c.orig)) : null;
     return { ...ant, nome: String(c.nome).trim(), fechamento: fe, fechamentoFevereiro: Math.min(28, fe), vencimento: v, cor: c.cor, ultimaFatura: num(c.ultima) }; });
-  const rt = rendas.reduce((a, r) => a + r.valor, 0), mv = num(OB.meta);
+  const rt = rendaTotal(), mv = num(OB.meta);
   const metaPct = OB.guardar ? (OB.metaModo === "%" ? mv : (rt ? mv / rt * 100 : 0)) : 0;
   const cfg = Object.assign({}, D.config, { diarioMensal: num(OB.diario), metaEconomia: OB.guardar && metaPct > 0 ? +metaPct.toFixed(2) : "", semMeta: !OB.guardar });
   const saldo = num(OB.saldo) * (OB.negativo ? -1 : 1);
@@ -991,7 +1091,7 @@ function conclui() {
     D = { meta: Object.assign({}, D.meta, { novo: false }), config: cfg, cartoes, fixos: rendas.concat(contas), lancamentos: [],
       conciliacoes: [{ data: br(h), tipo: "Saldo inicial", referencia: "Início do app", valorReal: saldo, valorCalculado: "", diferenca: "" }] };
     /* contas e rendas que já venceram neste mês: já aconteceram antes do app (o saldo informado hoje já as considera) */
-    D.fixos.forEach(f => { if (f.diaCobranca < h.getDate()) { const id = novoId();
+    D.fixos.forEach(f => { if (f.diaCobranca < h.getDate() && (!f.mesAnual || f.mesAnual === m + 1)) { const id = novoId();
       D.lancamentos.push({ id, data: br(noMes(y, m, f.diaCobranca)), descricao: f.descricao, valor: f.valor, valorAssinado: f.valor, sinal: "+", categoria: f.categoria, subcategoria: f.subcategoria || "",
         natureza: "Fixa", cartao: "", parcela: "", totalParcelas: "", vencimentoFatura: "", origem: "onboarding", observacao: "registrado no início do app", tags: "" }); } });
     /* dia a dia antes do app: os dias do mês que já passaram também tiveram gastos; entra uma estimativa, marcada como tal
@@ -1010,8 +1110,7 @@ function conclui() {
     const nomeNovo = new Map(); OB.cartoes.forEach((c, i) => { if (c.orig && cartoes[i] && norm(c.orig) !== norm(cartoes[i].nome)) nomeNovo.set(norm(c.orig), cartoes[i].nome); });
     D.lancamentos.concat(D.fixos || [], D.pagamentosFatura || []).forEach(x => { const n = x.cartao && nomeNovo.get(norm(x.cartao)); if (n) x.cartao = n; });
     /* renomear conta fixa: os pagamentos dela guardam o id e continuam ligados (o nome antigo fica no histórico) */
-    const trocou = new Set(rendas.concat(contas).filter(f => f.id && antigos.get(f.id).descricao !== f.descricao).map(f => f.id));
-    if (trocou.size) { const de = new Map(T.vinculoIds(D)); D.lancamentos.forEach(l => { if (trocou.has(de.get(l.id))) l.fixoId = de.get(l.id); }); }
+    renomeiaFixos(new Map(rendas.concat(contas).filter(f => f.id).map(f => [f.id, f.descricao])));
     const novosFixos = rendas.concat(contas), antigosDesc = new Set(novosFixos.map(f => f.descricao));
     D.fixos = novosFixos.concat((D.fixos || []).filter(f => !antigosDesc.has(f.descricao) && !["entrada", "saida"].includes(norm(f.categoria))));
     D.cartoes = cartoes; D.config = cfg;
@@ -1020,6 +1119,7 @@ function conclui() {
   if (!OB.editando) { aplica(); EW.mostra("resumo"); obGuia(); return; }
   fechaOnboarding(); aplica();
   const e = EDITAVEIS.find(x => x[0] === OB.unico); toast(e ? "Alteração salva." : "Dados atualizados.");
+  preencheOB(); renderEditar();   // a lista de Editar já mostra o valor novo
 }
 /* C-03: logo depois do onboarding, os números são um rascunho (o que a pessoa contou + estimativas).
    Esta tela diz isso e leva às ferramentas que calibram. */
@@ -1065,7 +1165,7 @@ const jaLancados = (c, venc) => D.lancamentos.filter(l => norm(l.categoria) === 
 const somaV = (arr, f) => Math.round(arr.reduce((a, x) => a + (f(x) || 0), 0) * 100) / 100;
 function impNumeros() {
   const c = D.cartoes[IMP.ci], venc = ultimoVenc(c), ja = jaLancados(c, venc);
-  const tFix = somaV(IMP.fixos, f => num(f.valor)), tPar = somaV(IMP.parcelas, p => num(p.valor)), tJa = somaV(ja, l => +l.valor), tDet = somaV(IMP.avulsos, a => num(a.valor));
+  const tFix = somaV(IMP.fixos, f => num(f.valor)), tPar = somaV(IMP.parcelas, p => num(p.valor)), tJa = somaV(ja, l => +l.valorAssinado), tDet = somaV(IMP.avulsos, a => num(a.valor));
   const sobra = Math.round((num(IMP.total) - tFix - tPar - tJa) * 100) / 100;
   return { c, venc, ja, tFix, tPar, tJa, tDet, sobra, resto: Math.round((sobra - tDet) * 100) / 100 };
 }
@@ -1090,7 +1190,7 @@ function impEl() { let o = $("ew-imp"); if (!o) { o = document.createElement("di
   document.body.appendChild(o); o.addEventListener("click", impClique); o.addEventListener("input", impDigita); } return o; }
 function impComeca() {
   const c = D.cartoes[IMP.ci], cartao = norm(c.nome), va = br(vencAberta(c));
-  const fixos = (D.fixos || []).filter(f => norm(f.categoria) === "cartao" && norm(f.cartao) === cartao && norm(f.ativo) !== "nao");
+  const fixos = (D.fixos || []).filter(f => norm(f.categoria) === "cartao" && norm(f.cartao) === cartao && norm(f.ativo) !== "nao" && !+f.mesAnual && !assinAcabou(f));
   /* refazendo: parte do que foi informado da outra vez (o que era da fatura em aberto volta para a etapa dela) */
   const ant = D.lancamentos.filter(l => norm(l.origem) === "implantacao" && norm(l.cartao) === cartao), antU = ant.filter(l => !l.implantAberta), antA = ant.filter(l => l.implantAberta);
   const grupos = ls => { const g = new Map(); ls.filter(l => +l.totalParcelas > 1).forEach(l => { const k = l.descricao + "|" + l.totalParcelas, x = g.get(k); if (!x || +l.parcela < +x.parcela) g.set(k, l); }); return [...g.values()]; };
@@ -1123,7 +1223,7 @@ function impAplica(Dx, derivado) {
   const ini = d => br(new Date(d.getFullYear(), d.getMonth(), 1)), novos = IMP.novoTem ? IMP.novos : [];
   const fixo = (f, inicio, aberta) => Object.assign({ descricao: String(f.desc).trim(), valor: num(f.valor), valorVariavel: f.varia ? "Sim" : "Não", tolerancia: f.varia ? 10 : 0, categoria: "Cartão", subcategoria: "",
     natureza: "Fixa", diaCobranca: "", cartao: c.nome, inicio, fim: fimDe(f.fim), ativo: "Sim", implantacao: "Sim" }, aberta ? { implantAberta: "Sim" } : {});
-  Dx.fixos = (Dx.fixos || []).filter(f => !(norm(f.categoria) === "cartao" && norm(f.cartao) === nome))
+  Dx.fixos = (Dx.fixos || []).filter(f => !(norm(f.categoria) === "cartao" && norm(f.cartao) === nome) || +f.mesAnual || assinAcabou(f))
     .concat(IMP.fixos.map(f => fixo(f, ini(venc))), novos.filter(n => n.tipo === "fixo").map(f => fixo(f, ini(va), true)));
   const base = { data: dt, sinal: "+", categoria: "Cartão", subcategoria: "", natureza: "", cartao: c.nome, origem: "implantacao", observacao: "implantação da fatura de " + vb, tags: "" };
   const add = o => { const id = novoId(Dx); Dx.lancamentos.push(Object.assign({}, base, { id, parcela: "", totalParcelas: "", vencimentoFatura: vb }, o, { valorAssinado: o.valor })); };
@@ -1162,7 +1262,7 @@ const IMP_TELA = {
     return `<h1>Última fatura do ${esc(N.c.nome)}</h1><p class="ob-sub">A fatura que fechou em ${br(fechDe(N.c, N.venc))} e ${pago ? "venceu" : "vence"} em ${br(N.venc)}. Confirme o valor total exato, olhando a fatura.</p>
     <div class="ew-valor"><span>R$</span><input data-g="total" ${CENT} aria-label="Total da fatura" value="${esc(IMP.total)}"></div>
     ${N.ja.length ? `<div class="ob-item"><b>Já lançadas no app nesta fatura</b><p class="ew-nota" style="margin-top:4px">Não repita estas compras nas próximas etapas. Elas já contam no total.</p>
-      ${N.ja.map(l => `<div class="kv"><span class="k">${esc(l.descricao)}${+l.totalParcelas > 1 ? " · " + l.parcela + "/" + l.totalParcelas : ""}</span><span class="num">${fmt(+l.valor)}</span></div>`).join("")}</div>` : ""}`; },
+      ${N.ja.map(l => `<div class="kv"><span class="k">${esc(l.descricao)}${+l.totalParcelas > 1 ? " · " + l.parcela + "/" + l.totalParcelas : ""}</span><span class="num">${fmt(+l.valorAssinado)}</span></div>`).join("")}</div>` : ""}`; },
   fixos: () => `<h1>Fixos de cartão</h1><p class="ob-sub">Cobranças que vêm todo mês e não têm fim marcado: academia, streaming, seguro, assinatura. Elas entram direto nas próximas faturas e ficam fora da estimativa.</p>
     ${IMP.fixos.map((f, i) => `<div class="ob-item"><button type="button" class="x" data-im="tira" data-l="fixos" data-i="${i}" aria-label="Remover">×</button>
       ${impCampo("Descrição", `data-g="fixos.${i}.desc" autocomplete="off" placeholder="Netflix"`, f.desc)}
@@ -1308,6 +1408,8 @@ function botaoMais() {
   if (hd && !$("ew-menu")) {
     hd.insertAdjacentHTML("beforeend", `<button type="button" id="ew-menu" aria-label="Configurações" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>`);
     $("ew-menu").addEventListener("click", () => EW.mostra("mais"));
+    $("ew-menu").insertAdjacentHTML("beforebegin", `<button type="button" id="ew-olho" aria-label="Ocultar valores"></button>`);
+    $("ew-olho").addEventListener("click", () => { P.oculto = !P.oculto; salvaP(); mostraOlho(); const y = scrollY; EW.render(D); scrollTo(0, y); }); mostraOlho();
     const SUB = ["tab-mais", "tab-performance", "tab-economias", "tab-mov", "tab-sobre", "tab-editar", "tab-estim", "tab-implantar", "tab-categorias", "tab-gastoscat"];
     /* também é a hora de mostrar a conta do herói na primeira vez (quando o Resumo aparece) */
     const marca = () => { const s = document.querySelector("section.tab.on"), de = EW.UI.movDe; const on = !!s && SUB.includes(s.id) && !(s.id === "tab-mov" && de && !["mais", "gastoscat"].includes(de)); $("ew-menu").setAttribute("aria-pressed", on);
@@ -1328,6 +1430,12 @@ const ICM = {
   cal: icS('<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3v4M15.5 3v4M9 15l2 2 4-4"/>'),
   cat: icS('<path d="M4 4h7l9 9-7 7-9-9V4Z"/><circle cx="8.5" cy="8.5" r="1.5"/>'), gcat: icS('<path d="M4 6h10M4 12h16M4 18h7"/>')
 };
+/* ocultar valores: troca todo valor escrito por "R$ ••••" até a pessoa tocar no olho de novo (fica como ela deixou) */
+function mostraOlho() {
+  T.oculta(!!P.oculto); document.documentElement.classList.toggle("ew-oculto", !!P.oculto);
+  const b = $("ew-olho"); if (!b) return; b.setAttribute("aria-pressed", !!P.oculto); b.setAttribute("aria-label", P.oculto ? "Mostrar valores" : "Ocultar valores");
+  b.innerHTML = icS(`<path d="M2.5 12s3.4-5.6 9.5-5.6 9.5 5.6 9.5 5.6-3.4 5.6-9.5 5.6S2.5 12 2.5 12Z"/>${P.oculto ? '<path d="M4 20L20 4"/>' : '<circle cx="12" cy="12" r="2.8"/>'}`);
+}
 function maisApp() {
   const sec = $("tab-mais"); if (!sec) return;
   const R = EW.R, UI = EW.UI, pend = D.cartoes.filter(c => !c.implantadoEm).length;
@@ -1406,7 +1514,7 @@ window.EW_APP = {
     /* simulação: no app ela abre pelo "Simular antes" do lançamento; precisa de um caminho de volta */
     const sim = $("tab-simulacao"); if (sim && !$("ew-sim-volta")) sim.insertAdjacentHTML("afterbegin", `<div class="v2-sim-top"><button class="voltar v2-volta-t" id="ew-sim-volta" type="button">‹ ${voltaSim ? "Voltar ao lançamento" : "Voltar"}</button></div><h1 class="v2-h1 v2-sim-h1">Simular</h1>`);
     const res = $("tab-resumo"); if (res && !$("ew-contas")) res.insertAdjacentHTML("afterbegin", contasHtml());
-    bannerCD(); maisApp(); renderCategorias(); renderGastosCat();
+    bannerCD(); bannerLimites(); maisApp(); renderCategorias(); renderGastosCat();
     const menu = document.querySelector("#tab-mais .menu");
     if (menu && !menu.querySelector("[data-ewm]")) {
       const r = $("mi-ref"); if (r) r.remove();

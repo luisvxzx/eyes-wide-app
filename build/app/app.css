@@ -124,16 +124,16 @@ body.ew-folha-on .ew-toast{bottom:auto;top:calc(env(safe-area-inset-top) + 12px)
 /* menu no topo (sai do menu de baixo, que fica com 5 itens e o Lançar no centro) */
 html.ew-app nav.tabs button.gm-i{width:min(68px,calc((100vw - 50px) / 5))}
 header.top .hd{position:relative}
-#ew-menu{all:unset;box-sizing:border-box;position:absolute;right:max(16px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top,0px) + 8px);width:44px;height:44px;border-radius:14px;
+#ew-menu,#ew-olho{all:unset;box-sizing:border-box;position:absolute;right:max(16px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top,0px) + 8px);width:44px;height:44px;border-radius:14px;
   display:grid;place-items:center;cursor:pointer;color:var(--tx);border:1px solid var(--line);background:color-mix(in srgb,var(--tx) 4%,transparent);
   -webkit-tap-highlight-color:transparent;transition:background .2s,border-color .2s,transform .15s}
-#ew-menu svg{width:22px;height:22px;stroke:currentColor;stroke-width:2}
-#ew-menu:active{transform:scale(.94)}
+#ew-menu svg,#ew-olho svg{width:22px;height:22px;stroke:currentColor;stroke-width:2}
+#ew-menu:active,#ew-olho:active{transform:scale(.94)}
 #ew-menu[aria-pressed=true]{background:var(--ew-accent,#b8e62e);border-color:var(--ew-accent,#b8e62e);color:#0c0d10}
 [data-theme=light] #ew-menu[aria-pressed=true]{color:#fff}
-#ew-menu:focus-visible{outline:2px solid var(--info);outline-offset:2px}
-@media(max-width:480px){#ew-menu{top:calc(env(safe-area-inset-top,0px) + 5px)}}
-@supports (-webkit-touch-callout: none){@media(max-width:600px){#ew-menu{top:calc(env(safe-area-inset-top,0px) + 38px)}}}
+#ew-menu:focus-visible,#ew-olho:focus-visible{outline:2px solid var(--info);outline-offset:2px}
+@media(max-width:480px){#ew-menu,#ew-olho{top:calc(env(safe-area-inset-top,0px) + 5px)}}
+@supports (-webkit-touch-callout: none){@media(max-width:600px){#ew-menu,#ew-olho{top:calc(env(safe-area-inset-top,0px) + 38px)}}}
 /* edição direta */
 :is(#ew-ob,#ew-imp) .ob-cab{display:flex;align-items:center;justify-content:space-between;min-height:44px;max-width:520px;margin:0 auto}
 :is(#ew-ob,#ew-imp) .ob-cab b{font:700 22px var(--sans);letter-spacing:-.01em}
@@ -176,7 +176,7 @@ html.ew-app :is(#tab-editar,#tab-implantar) .ob-ed .chev{color:var(--tx3);font-s
 
 /* app de iPhone: a tela vai até o topo (atrás da Dynamic Island); o recuo vem só da área segura */
 html.ew-ios header.top .hd{padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important}
-html.ew-ios #ew-menu{top:calc(env(safe-area-inset-top,0px) + 2px)!important}
+html.ew-ios #ew-menu,html.ew-ios #ew-olho{top:calc(env(safe-area-inset-top,0px) + 2px)!important}
 html.ew-ios,html.ew-ios body{overscroll-behavior:none}
 
 /* abertura segue o tema: escuro = fundo preto e logo branca; claro = fundo claro e logo preta */
@@ -242,8 +242,8 @@ html.ew-app[data-theme=light]{--v2-tx:var(--tx);--v2-tx1:var(--tx);--v2-tx2:var(
 html.ew-app header.top .ew-tagline{font-size:12px!important;letter-spacing:.02em}
 html.ew-app #hd-sub,html.ew-app #rodape{display:none!important}
 html.ew-app header.top .brand .sub{display:none!important}
-html.ew-app #ew-menu{border-radius:22px;border:0;background:var(--v2-pil);color:var(--v2-tx2)}
-html.ew-app #ew-menu svg{width:21px;height:21px;stroke-width:1.8}
+html.ew-app #ew-menu,html.ew-app #ew-olho{border-radius:22px;border:0;background:var(--v2-pil);color:var(--v2-tx2)}
+html.ew-app #ew-menu svg,html.ew-app #ew-olho svg{width:21px;height:21px;stroke-width:1.8}
 /* ================= Resumo ================= */
 html.ew-app #tab-resumo .v2-hero{border-radius:24px;background:linear-gradient(var(--v2-card1),var(--v2-card2));border:1px solid var(--v2-bd);padding:22px 22px 4px;margin:16px 0 0;box-shadow:none}
 #tab-resumo .v2-ctx{display:block;font:500 13px/1.25 var(--sans);color:var(--v2-tx2)}
@@ -890,3 +890,18 @@ html.ew-app #tab-gastoscat .v2-ph-v{display:block;margin-top:4px;font:800 40px/1
 .ew-pg-s input{width:22px;height:22px;flex:none}
 .ew-pag+.ew-cbts{margin-top:18px}
 .ew-pag+.ew-cbts .ob-voltar{appearance:none;border:1px solid var(--line);background:none;color:var(--tx);border-radius:16px;font:600 15px var(--sans);cursor:pointer}
+/* ocultar valores */
+#ew-olho{right:calc(max(16px,env(safe-area-inset-right)) + 52px)}
+#ew-olho svg{fill:none;stroke-linecap:round;stroke-linejoin:round}
+html.ew-oculto #ew-contas input:not(:focus){color:transparent;text-shadow:0 0 9px var(--tx)}
+/* "Pode gastar hoje" e aviso de limite */
+#tab-resumo .ew-hoje{cursor:default}
+#tab-resumo .ew-hoje small{text-wrap:pretty}
+/* limite por categoria */
+.ew-cat-ed{flex-wrap:wrap}
+.ew-cat-ed #ew-cren{flex:1 1 100%}
+.ew-cat-lim{flex:1 1 100%;font:500 13px var(--sans);color:var(--v2-tx3)}
+.ew-cat-lim input{width:100%;box-sizing:border-box;margin-top:6px}
+#ew-lims .v2-li-v small{font-weight:400;color:var(--v2-tx3)}
+#ew-lims .neg{color:var(--v2-red)} #ew-lims .wrn{color:var(--warn)}
+@media(max-width:350px){html.ew-app header.top .ew-tagline{display:none}}   /* tela muito estreita: os dois botões não deixam espaço para a frase */

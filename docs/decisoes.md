@@ -81,3 +81,13 @@ Pedido do dono do projeto ("pode aplicar todas as pendentes"). Escolhas de imple
 - **Segunda cópia no Android:** arquivos do próprio app (`files/espelho`), gravados a cada alteração. Protege contra a perda do armazenamento do navegador interno. Não protege contra desinstalar ou perder o aparelho: para isso continua valendo o backup em Mais. O backup automático do Google segue desligado (os dados ficam só no aparelho).
 - **API 36:** o app passa a ocupar a tela inteira e a casca reserva o espaço das barras e do teclado; o voltar usa o registro novo do sistema (Android 13+).
 - **`build/_legado` removida** (rascunhos antigos sem uso; continuam no histórico do git).
+
+## Funções novas (26/12/2026)
+Pedido do dono do projeto ("pode aplicar todas as pendentes"). Escolhas de implementação:
+- **Assinaturas do cartão em Editar**, sem refazer a fatura. A nova começa na fatura em aberto. Mudar o valor vale para as faturas que ainda não venceram. Removida, sai da fatura em aberto em diante; "Última fatura com ela" serve para quem cancelou e ainda vai pagar mais uma.
+- **Estorno** é um lançamento negativo (origem "Estorno") na fatura em que o crédito cai, aberto pela edição da compra. Abate a fatura, a sobra do mês dela e o gasto da categoria. Numa compra parcelada, o valor sugerido é o total, porque as parcelas continuam vindo. Não entra em sugestões nem quita conta fixa.
+- **Uma vez por ano** (`mesAnual`, 1 a 12) em conta fixa, renda e assinatura: só pesa no mês dela e fica fora dos totais "por mês". Não entra na implantação da fatura.
+- **Limite por categoria** fica na própria categoria (`limite`). Conta fixa conta pelo que já foi pago; o resto é projetado pelo ritmo dos dias que passaram. O aviso de ritmo só aparece a partir do dia 5; o de limite passado, sempre.
+- **"Pode gastar hoje"**: sobra do mês sem a estimativa do dia a dia, com a meta guardada, dividida pelos dias que faltam (contando hoje), menos o que já foi gasto hoje. Se o saldo da conta ficar mais apertado que isso até o fim do mês, vale o saldo. Sem nenhuma entrada no mês, a linha não aparece.
+- **Previsto contra realizado**: a sobra prevista na primeira abertura de cada mês fica em `previsoes` e não muda mais. O mês em que a versão nova for instalada começa a contar da instalação.
+- **Ocultar valores**: o olho no topo troca todo valor escrito por "R$ ••••" e fica como a pessoa deixou. Percentuais, barras e campos em edição continuam visíveis. É privacidade de tela, não senha: digital ou rosto vem na fase nativa.

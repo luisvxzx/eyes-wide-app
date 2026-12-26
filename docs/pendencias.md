@@ -29,6 +29,7 @@ Implementada e testada no Chromium. Falta:
 - Testadas no Chromium. As cascas já têm o HTML novo; o APK versionCode 8 e a build 4 ainda não foram gerados, então saem com estas correções.
 - A segunda cópia dos dados no Android entrou (também na versionCode 8). A casca agora mira a API 36: conferir num aparelho o teclado no Lançar, as barras no tema claro e escuro e o gesto de voltar.
 - "Paguei a fatura" também entra no APK versionCode 8 e na build 4. Conferir no Android: campo de data e botão Voltar fechando a folha.
+- As funções novas (assinaturas, estorno, anuais, limites, "Pode gastar hoje", previsto contra realizado, ocultar valores) também entram no APK versionCode 8 e na build 4.
 - Open Finance: possibilidade para uma atualização futura.
 
 ## iOS (sideload)

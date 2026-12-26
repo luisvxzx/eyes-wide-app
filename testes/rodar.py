@@ -2404,7 +2404,7 @@ def main():
         def _():
             q = abre(APP_URL, ctx=app_ctx()); onboarding(q); d0 = AD(q)
             abre_mais(q); q.tap('#tab-mais [data-ewm="editar"]'); q.wait_for_timeout(150)
-            igual(q.locator("#tab-editar [data-ewe]").count(), 6); assert q.is_visible("#tab-editar"); assert q.locator("#ew-ob").count() == 0, "a lista é uma página do Mais, não sobreposição"
+            igual(q.locator("#tab-editar [data-ewe]").count(), 7); assert q.is_visible("#tab-editar"); assert q.locator("#ew-ob").count() == 0, "a lista é uma página do Mais, não sobreposição"
             assert q.is_visible('#tab-editar .voltar[data-go="mais"]'); igual(q.get_attribute("#ew-menu", "aria-pressed"), "true")
             assert "R$ 6.200,00" in q.inner_text("#tab-editar"), q.inner_text("#tab-editar")
             q.tap('#tab-editar [data-ewe="meta"]'); q.wait_for_timeout(100)
@@ -2707,6 +2707,88 @@ def main():
               const a = s(); D.conciliacoes[0].valorReal += 100; r.push(s() - a, T.umaVez(s) - a); D.conciliacoes[0].valorReal -= 100; r.push(s() - a);
               EW.render(D); const h = main(); EW.render(D); r.push(main() === h);
               try { T.umaVez(() => { throw 1; }); } catch (e) {} D.conciliacoes[0].valorReal += 7; r.push(s() - a); return r; }"""), [100, 100, 0, True, 7]); q.context.close()
+        _()
+        # ---- funções de 26/12/2026: assinaturas, estorno, anuais, limites, "pode gastar hoje", previsto x realizado, ocultar valores ----
+        def abre_editar(q, item): q.evaluate("() => EW.mostra('resumo')"); abre_mais(q); q.tap('#tab-mais [data-ewm="editar"]'); q.tap(f'#tab-editar [data-ewe="{item}"]'); q.wait_for_timeout(100)
+        def abre_lanc(q, id):   # a mesma linha tocável das Movimentações, sem depender do filtro da lista
+            q.evaluate("id => { const b = document.createElement('button'); b.className = 'mv-l'; b.dataset.lid = id; document.getElementById('tab-mov').appendChild(b); b.click(); b.remove(); }", id); q.wait_for_timeout(350)
+        LINHAS = lambda q, n: q.evaluate("n => T.simular(EW_TESTE.D, [], { meses: n }).linhas.map(l => l.fimBase)", n)
+        @teste("app: assinaturas do cartão se editam sem refazer a fatura; nova entra na fatura em aberto, preço novo não mexe no que fechou, removida sai dela em diante")
+        def _():
+            q = abre_com(dados_app(so="Streaming"), "15/10/2026"); antes = LINHAS(q, 3); abre_editar(q, "assin"); q.screenshot(path=str(SAIDA / "app_assinaturas.png"))
+            q.fill('[data-f="assin.0.valor"]', cents("150")); q.tap('[data-ob="add"][data-l="assin"]'); q.fill('[data-f="assin.1.desc"]', "Academia"); q.tap('#ew-ob [data-ob="prox"]'); q.wait_for_timeout(100)
+            assert "valor" in q.inner_text("#ew-ob").lower() and q.is_visible("#ew-ob"), "sem valor não salva"; q.fill('[data-f="assin.1.valor"]', cents("80")); q.tap('#ew-ob [data-ob="prox"]'); q.wait_for_timeout(450)
+            f = AD(q)["fixos"]; igual([(x["descricao"], x["valor"], x["inicio"], x["cartao"]) for x in f], [("Streaming", 150, "01/10/2026", "Nubank"), ("Academia", 80, "01/11/2026", "Nubank")]); igual(f[0]["id"], "f2", "a assinatura editada é a mesma")
+            igual([round(a - b, 2) for a, b in zip(antes, LINHAS(q, 3))], [0, 130, 260], "a fatura de outubro, já cobrada, não muda")
+            vai_para(q, "10/11/2026"); igual(sorted((l["descricao"], l["valor"], l["vencimentoFatura"]) for l in AD(q)["lancamentos"] if l["vencimentoFatura"] == "10/11/2026"), [("Academia", 80, "10/11/2026"), ("Streaming", 150, "10/11/2026")])
+            n = len(AD(q)["lancamentos"]); abre_editar(q, "assin"); q.tap('[data-ob="tira"][data-l="assin"][data-i="0"]'); q.tap('#ew-ob [data-ob="prox"]'); q.wait_for_timeout(450)
+            igual(len(AD(q)["lancamentos"]), n, "o que já foi cobrado fica"); vai_para(q, "10/12/2026"); igual([l["descricao"] for l in AD(q)["lancamentos"] if l["vencimentoFatura"] == "10/12/2026"], ["Academia"])
+            abre_editar(q, "assin"); igual(q.locator('#ew-ob [data-f$=".desc"]').count(), 1); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: estorno de compra no cartão abate a fatura e o gasto da categoria; parcelada devolve o total; editar mantém o sinal; desfazer tira")
+        def _():
+            d = dados_pag(); d["lancamentos"][0]["subcategoria"] = "Casa"; d["lancamentos"][0]["vencimentoFatura"] = "10/11/2026"
+            q = abre_com(d, "25/10/2026"); igual(FIM_MES(q, 1), 4000); cat = lambda: q.evaluate("() => (EW.ritmoCat().get('Casa') || {}).total")
+            igual(cat(), 1000); abre_lanc(q, 1); q.tap('#ew-folha [data-ew="estorno"]'); q.wait_for_timeout(400)
+            igual((q.input_value("#ew-es-v"), q.input_value("#ew-es-d")), ("1.000,00", "2026-10-25")); assert "10/11/2026" in q.inner_text("#ew-es-n"); q.screenshot(path=str(SAIDA / "app_estorno.png"))
+            q.fill("#ew-es-v", cents("300")); q.tap('#ew-cfolha [data-ewcat="estorna"]'); q.wait_for_timeout(300)
+            igual((SALDO(q), FIM_MES(q, 1), cat()), (5000, 4300, 700)); l = AD(q)["lancamentos"][-1]; igual((l["origem"], l["valor"], l["valorAssinado"], l["sinal"]), ("Estorno", 300, -300, "-"))
+            abre_lanc(q, l["id"]); assert "Editar estorno" in q.inner_text("#ew-folha"); igual(q.locator('#ew-folha .ew-tipos, #ew-folha [data-ew="onde"]').count(), 0)
+            q.fill("#ew-v", cents("400")); q.tap('#ew-folha [data-ew="salvar"]'); q.wait_for_timeout(250); igual((FIM_MES(q, 1), AD(q)["lancamentos"][-1]["valorAssinado"]), (4400, -400), "editar mantém como crédito")
+            igual(q.evaluate("() => EW.R.S.lanc.filter(l => l.origem === 'estorno').map(l => l.fixo)"), [None]); vai_para(q, "10/11/2026"); igual(SALDO(q), 4400); q.context.close()
+            q = abre_com(dados_app(fixos=[]), "15/10/2026"); lancar(q, "900", "0", "Mesa", 3); abre_lanc(q, AD(q)["lancamentos"][1]["id"]); q.tap('#ew-folha [data-ew="estorno"]'); q.wait_for_timeout(350)
+            igual(q.input_value("#ew-es-v"), "900,00", "a soma das parcelas"); q.tap('#ew-cfolha [data-ewcat="estorna"]'); q.wait_for_timeout(250); igual(LINHAS(q, 4)[-1], 5000, "compra e estorno se anulam")
+            q.tap("#ew-toast button"); q.wait_for_timeout(150); igual(len(AD(q)["lancamentos"]), 3); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: conta, renda e assinatura que acontecem uma vez por ano só pesam no mês delas e não entram no total por mês")
+        def _():
+            q = abre_com(dados_app(so="Aluguel"), "15/11/2026"); antes = LINHAS(q, 16); abre_editar(q, "fixos"); q.tap('[data-ob="add"][data-l="fixos"]')
+            q.fill('[data-f="fixos.1.desc"]', "IPVA"); q.fill('[data-f="fixos.1.valor"]', cents("1200")); q.fill('[data-f="fixos.1.dia"]', "20"); q.select_option('[data-f="fixos.1.anual"]', "1"); q.screenshot(path=str(SAIDA / "app_anual.png")); q.tap('#ew-ob [data-ob="prox"]'); q.wait_for_timeout(450)
+            igual([round(a - b, 2) for a, b in zip(antes, LINHAS(q, 16))], [0, 0] + [1200] * 12 + [2400] * 2, "janeiro de 2027 e de 2028"); t = q.inner_text('#tab-editar [data-ewe="fixos"]').replace("\u00a0", " "); assert "R$ 1.000,00 por mês" in t and "1 anual" in t, t
+            abre_editar(q, "renda"); q.evaluate("() => { const r = document.querySelector('[data-f=\"rendas.0.valor\"]'); if (!r) document.querySelector('[data-ob=\"add\"][data-l=\"rendas\"]').click(); }"); q.wait_for_timeout(80)
+            q.fill('[data-f="rendas.0.desc"]', "13º salário"); q.fill('[data-f="rendas.0.valor"]', cents("3000")); q.fill('[data-f="rendas.0.dia"]', "18"); q.select_option('[data-f="rendas.0.anual"]', "12"); q.tap('#ew-ob [data-ob="prox"]'); q.wait_for_timeout(450)
+            igual([round(b - a, 2) for a, b in zip(antes, LINHAS(q, 16))][:4], [0, 3000, 1800, 1800]); vai_para(q, "18/12/2026"); assert "13º" in q.inner_text("#ew-contas"); vai_para(q, "20/03/2027"); igual(q.inner_text("#ew-contas").count("IPVA"), 1, "só a de janeiro, ainda sem confirmar"); q.context.close()
+            d = dados_app(so="Streaming"); d["fixos"][0]["mesAnual"] = 12; q = abre_com(d, "15/12/2027"); igual([l["vencimentoFatura"] for l in AD(q)["lancamentos"]], ["10/12/2026", "10/12/2027"]); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: limite por categoria mostra quanto resta, avisa no Resumo antes de estourar e quando passa; renomear leva o limite junto")
+        def _():
+            l = lambda i, dt, v: {"id": i, "data": dt, "descricao": "Mercado", "valor": v, "valorAssinado": v, "sinal": "+", "categoria": "Diário", "subcategoria": "Alimentação", "cartao": "", "origem": "App"}
+            q = abre_com(dados_app(so="Aluguel", categorias=[{"nome": "Alimentação", "cor": 0}, {"nome": "Lazer", "cor": 1}], lancamentos=[l(1, "02/10/2026", 200), l(2, "08/10/2026", 100)]), "10/10/2026")
+            igual(q.locator("#ew-lim-av").count(), 0); q.evaluate("() => EW.mostra('categorias')"); q.locator("#tab-categorias .v2-li", has_text="Alimentação").tap(); q.wait_for_timeout(100); q.fill("#ew-clim", cents("600")); q.screenshot(path=str(SAIDA / "app_limite_editar.png"))
+            q.fill("#ew-cren", "Comida"); q.press("#ew-cren", "Enter"); q.wait_for_timeout(200); igual([(c["nome"], c.get("limite")) for c in AD(q)["categorias"]][0], ("Comida", 600)); assert "limite R$ 600,00" in q.inner_text("#tab-categorias").replace("\u00a0", " ")
+            # R$ 300 em 10 dias = R$ 30 por dia: chega a R$ 600 no dia 20
+            q.evaluate("() => EW.mostra('resumo')"); assert "Comida: nesse ritmo, estoura dia 20" in q.inner_text("#ew-lim-av"); q.tap("#ew-lim-av"); q.wait_for_timeout(150); assert "R$ 300,00 de R$ 600,00" in q.inner_text("#ew-lims").replace("\u00a0", " "); q.screenshot(path=str(SAIDA / "app_limites.png"), full_page=True)
+            q.evaluate("() => { EW_TESTE.D.lancamentos[0].valorAssinado = EW_TESTE.D.lancamentos[0].valor = 550; EW.render(EW_TESTE.D); EW.mostra('resumo'); }"); assert "passou R$ 50,00 do limite" in q.inner_text("#ew-lim-av").replace("\u00a0", " "); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: 'Pode gastar hoje' divide o que sobra pelos dias que faltam, desconta o que já foi gasto hoje, guarda a meta e respeita o saldo da conta")
+        def _():
+            g = lambda v: {"id": 9, "data": "22/10/2026", "descricao": "Almoço", "valor": v, "valorAssinado": v, "sinal": "+", "categoria": "Diário", "subcategoria": "", "cartao": "", "origem": "App"}
+            base = dados_app(so="Aluguel"); base["fixos"].append({**base["fixos"][0], "id": "r1", "descricao": "Salário", "valor": 3000, "categoria": "Entrada", "diaCobranca": 5})
+            pago = [{"id": 1, "data": "05/10/2026", "descricao": "Salário", "valor": 3000, "valorAssinado": 3000, "sinal": "+", "categoria": "Entrada", "origem": "App", "fixoId": "r1"}, {"id": 2, "data": "10/10/2026", "descricao": "Aluguel", "valor": 1000, "valorAssinado": 1000, "sinal": "+", "categoria": "Saída", "origem": "App", "fixoId": "f1"}]
+            hj = lambda q: q.inner_text("#ew-hoje").replace("\u00a0", " ")
+            q = abre_com({**base, "lancamentos": pago}, "22/10/2026"); assert "R$ 200,00" in hj(q), hj(q); q.screenshot(path=str(SAIDA / "app_pode_hoje.png")); q.context.close()   # 2.000 em 10 dias
+            q = abre_com({**base, "lancamentos": pago + [g(50)]}, "22/10/2026"); assert "R$ 150,00" in hj(q) and "R$ 50,00 de hoje" in hj(q), hj(q); q.context.close()
+            q = abre_com({**base, "lancamentos": pago + [g(250)]}, "22/10/2026"); assert "R$ 0,00" in hj(q) and "já gastou R$ 250,00" in hj(q), hj(q); q.context.close()
+            curto = {**base, "lancamentos": pago, "conciliacoes": base["conciliacoes"] + [{"data": "21/10/2026", "tipo": "Conta", "valorReal": 500, "ateId": 2}]}
+            q = abre_com(curto, "22/10/2026"); assert "R$ 50,00" in hj(q) and "saldo da conta" in hj(q), hj(q); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: a previsão da primeira abertura do mês fica guardada e os Indicadores comparam com o realizado")
+        def _():
+            q = abre_com(dados_app(so="Aluguel"), "03/11/2026"); p = AD(q)["previsoes"]["2026-11"]; igual((p["em"], p["sobra"]), ("03/11/2026", -1000)); q.tap('[data-ewconf="0"]') if q.locator('[data-ewconf="0"]').count() else None
+            lancar(q, "80", "debito", "Farmácia"); vai_para(q, "02/12/2026"); igual(AD(q)["previsoes"]["2026-11"], p, "não muda depois"); q.evaluate("() => EW.mostra('performance')"); q.wait_for_timeout(100)
+            t = q.inner_text("#ew-prev-real").replace("\u00a0", " "); assert "previsto em 03/11: −R$ 1.000,00" in t, t; q.screenshot(path=str(SAIDA / "app_previsto_realizado.png"), full_page=True); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: o olho esconde todos os valores em todas as telas, fica como a pessoa deixou e volta ao normal")
+        def _():
+            d = dados_pag(); d["fixos"] = dados_app()["fixos"]; q = abre_com(d, "05/11/2026"); b = q.locator("#ew-olho").bounding_box(); assert b["height"] >= 44 and b["width"] >= 44
+            normal = q.inner_text("#tab-resumo"); q.tap("#ew-olho"); q.wait_for_timeout(200); q.screenshot(path=str(SAIDA / "app_oculto.png")); q.reload(); q.wait_for_timeout(500); igual(q.get_attribute("#ew-olho", "aria-pressed"), "true")
+            for aba in ("resumo", "saldo", "cartao", "mov", "mais", "performance", "gastoscat", "horizonte", "simulacao", "editar", "implantar", "categorias"):
+                t = q.evaluate("a => { EW.mostra(a); const s = document.getElementById('tab-' + a); return s ? s.innerText : ''; }", aba); achou = re.findall(r"\d{1,3}(?:\.\d{3})*,\d{2}|\d\.\d{3}|R\$ ?\d", t); assert not achou, (aba, achou[:5], t[:300])
+            q.screenshot(path=str(SAIDA / "app_oculto_cartao.png"))
+            for w in (320, 360):   # cabeçalho com dois botões nas telas estreitas
+                q.set_viewport_size({"width": w, "height": 700}); q.evaluate("() => EW.mostra('resumo')"); q.wait_for_timeout(80); q.screenshot(path=str(SAIDA / f"app_topo_{w}.png"))
+                igual(q.evaluate("() => { const o = document.getElementById('ew-olho').getBoundingClientRect(), r = document.createRange(); return [...document.querySelectorAll('header.top .hd h1, header.top .hd .sub, header.top .hd p')].filter(e => { r.selectNodeContents(e); const b = r.getBoundingClientRect(); return b.width && b.right > o.left; }).map(e => e.textContent); }"), [], f"título por baixo do olho em {w}px")
+            q.set_viewport_size({"width": 440, "height": 956}); q.evaluate("() => EW.mostra('resumo')"); q.tap("#ew-olho"); q.wait_for_timeout(200); igual(q.inner_text("#tab-resumo"), normal); assert not q.erros, q.erros[:3]; q.context.close()
         _()
         nav.close()
 
