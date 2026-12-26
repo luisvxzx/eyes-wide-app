@@ -99,3 +99,10 @@ Fase nativa que estava prevista. Tudo começa desligado e fica em Mais › Neste
 - **Sem internet:** o app entrega a lista dos próximos avisos ao celular a cada mudança. No Android o alarme não é exato (evita uma permissão a mais) e pode atrasar alguns minutos.
 - **Digital, rosto ou senha do celular** ao abrir e depois de 1 minuto fora. Ligar e desligar também pedem. Trancado, a página fica escondida e a miniatura dos apps recentes não mostra os números. "Apagar todos os dados" não desliga a trava.
 - A trava protege a tela; os dados não são criptografados pelo app.
+
+## Importar extrato ou fatura (26/12/2026)
+- **OFX ou CSV, lido no próprio aparelho.** Nada é enviado. Fica em Mais › Seus dados. PDF e Excel ficam de fora.
+- **Nada entra sem conferir:** a lista aparece antes. Vêm desmarcados, com o motivo: o que já está no app, pagamento de fatura (já sai do saldo pelo cartão), o que parece investimento, o que é anterior ao início do uso e o que a implantação da fatura já contou.
+- **Repetido:** mesmo identificador do banco, ou mesmo valor com até 3 dias de diferença, na mesma conta ou fatura. Cada lançamento do app só casa com uma linha do arquivo.
+- **Conta fixa:** nome igual ou mesmo valor perto do dia de cobrança vira o pagamento dela.
+- **Fatura do cartão:** compra na fatura da data; crédito vira estorno; "3/10" cria também as parcelas que faltam. O sinal das compras é o da maioria do arquivo, porque cada banco usa um.
