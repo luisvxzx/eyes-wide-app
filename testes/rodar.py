@@ -2619,6 +2619,64 @@ def main():
             q = abre_com(None, "21/10/2026", ruim); q.on("dialog", lambda dg: dg.accept()); q.tap('[data-ewdan="zero"]'); q.wait_for_timeout(200); onboarding(q)
             q.reload(); q.wait_for_timeout(400); igual(q.locator("#ew-dan, #ew-ob").count(), 0); igual(q.evaluate("() => localStorage.getItem('eyeswide.dados.danificado')"), ruim); q.context.close()
         _()
+        # ---- "Paguei a fatura" (pagamento antes do vencimento) ----
+        def dados_pag(**x):   # fatura de R$ 1.000 que fechou dia 03/11 e vence dia 10/11; R$ 5.000 na conta
+            l = {"id": 1, "data": "20/10/2026", "descricao": "Compra", "valor": 1000, "valorAssinado": 1000, "sinal": "+", "categoria": "Cartão", "cartao": "Nubank", "parcela": "", "totalParcelas": "", "vencimentoFatura": "10/11/2026", "origem": "App"}
+            return dados_app(**{"fixos": [], "lancamentos": [l], **x})
+        def paga(q, k="2026-11", valor=None, data=None, no_saldo=False):
+            if not q.is_visible("#tab-cartao.on"): q.tap('nav.tabs [data-tab="cartao"]'); q.wait_for_timeout(100)
+            q.tap(f'#tab-cartao [data-ewpag="{k}"]'); q.wait_for_timeout(120)
+            if valor: q.fill("#ew-pg-v", cents(valor))
+            if data: q.fill("#ew-pg-d", data)
+            if no_saldo: q.check("#ew-pg-s")
+            q.tap('#ew-cfolha [data-ewcat="paga"]'); q.wait_for_timeout(200)
+        @teste("app: 'Paguei a fatura' tira do saldo na data do pagamento e não desconta de novo no vencimento; a sobra do mês não muda; desfazer volta tudo")
+        def _():
+            q = abre_com(dados_pag(), "05/11/2026"); igual((SALDO(q), FIM_MES(q)), (5000, 4000)); sobra = q.evaluate("() => EW.R.atual.performance")
+            q.tap('nav.tabs [data-tab="cartao"]'); q.tap('[data-ewpag="2026-11"]'); q.wait_for_timeout(350)
+            igual((q.input_value("#ew-pg-v"), q.input_value("#ew-pg-d")), ("1.000,00", "2026-11-05"), "valor e data já preenchidos"); assert not q.is_visible("#ew-pg-sl")
+            for s in ("#ew-pg-v", "#ew-pg-d", '#ew-cfolha [data-ewcat="paga"]'): assert q.locator(s).bounding_box()["height"] >= 44, s
+            aberta = lambda: q.evaluate("() => document.getElementById('ew-cfolha').classList.contains('on')")
+            assert q.evaluate("() => EW_APP.voltar()") and not aberta(), "Voltar do Android fecha a folha"; q.wait_for_timeout(300); q.tap('[data-ewpag="2026-11"]'); q.wait_for_timeout(350); assert aberta()
+            q.screenshot(path=str(SAIDA / "app_paguei_folha.png")); q.tap('#ew-cfolha [data-ewcat="paga"]'); q.wait_for_timeout(250)
+            igual((SALDO(q), FIM_MES(q)), (4000, 4000)); igual(q.evaluate("() => EW.R.atual.performance"), sobra)
+            t = q.inner_text("#tab-cartao"); assert "Pago em 05/11" in t and "Fatura paga" in t, t[:500]; igual(q.locator('[data-ewpag="2026-11"]').count(), 0, "fatura fechada e paga não pede pagamento")
+            assert q.locator("[data-ewpagx]").first.bounding_box()["height"] >= 44; assert q.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), "rolagem lateral"
+            q.wait_for_timeout(300); q.screenshot(path=str(SAIDA / "app_paguei_cartao.png"))
+            dia = lambda d: q.evaluate("d => { EW.UI.saldoV2 = 'det'; EW.UI.saldoMes = 0; EW.UI.saldoVista = 'mes'; EW.render(EW_TESTE.D); return document.getElementById('dia-2026-11-' + d).textContent; }", d)
+            assert "Pagamento da fatura · Nubank" in dia(5), dia(5); assert "Fatura" not in dia(10), dia(10)
+            for h in ("10/11/2026", "11/11/2026"): vai_para(q, h); igual(SALDO(q), 4000, "vencimento não desconta de novo: " + h)
+            q.tap('nav.tabs [data-tab="cartao"]'); assert "pagamento apontado" in q.inner_text("#tab-cartao")
+            vai_para(q, "05/11/2026"); q.tap('nav.tabs [data-tab="cartao"]'); q.tap("[data-ewpagx]"); q.wait_for_timeout(150); igual((SALDO(q), FIM_MES(q)), (5000, 4000), "desfeito")
+            q.tap("#ew-toast button"); q.wait_for_timeout(150); igual(SALDO(q), 4000, "desfazer o desfazer"); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: 'Paguei a fatura' em partes, a mais, e com a fatura ainda aberta (compra nova entra e só a diferença sai no vencimento); fixo e estimativa do cartão")
+        def _():
+            q = abre_com(dados_pag(), "05/11/2026"); paga(q, valor="600"); igual((SALDO(q), FIM_MES(q)), (4400, 4000)); t = q.inner_text("#tab-cartao"); assert "Falta pagar" in t and "R$ 400,00" in t, t[:400]
+            assert "faltam R$ 400,00" in q.inner_text("#ew-toast"); paga(q); igual(SALDO(q), 4000, "o resto vem preenchido"); vai_para(q, "12/11/2026"); igual(SALDO(q), 4000); q.context.close()
+            # aberta (fecha 03/11): paga em 30/10, compra depois
+            q = abre_com(dados_pag(), "30/10/2026"); paga(q); igual((SALDO(q), FIM_MES(q, 1)), (4000, 4000)); q.evaluate("() => EW.mostra('resumo')"); lancar(q, "150", "0", "Jantar")
+            igual((SALDO(q), FIM_MES(q, 1)), (4000, 3850), "só a compra nova sai no vencimento"); assert "R$ 150,00 em aberto" in q.evaluate("() => document.querySelector('#tab-cartao .v2-cs-tot').textContent.replace(/\u00a0/g, ' ')")
+            vai_para(q, "10/11/2026"); igual(SALDO(q), 3850); q.context.close()
+            # pagou mais do que está lançado: o valor pago é o que sai; a compra que faltava entra já paga
+            q = abre_com(dados_pag(), "30/10/2026"); paga(q, valor="1.200"); igual(SALDO(q), 3800); q.evaluate("() => EW.mostra('resumo')"); lancar(q, "200", "0", "Esquecida"); vai_para(q, "10/11/2026"); igual(SALDO(q), 3800); q.context.close()
+            # assinatura prevista também é coberta, antes e depois de virar lançamento
+            d = dados_pag(); d["fixos"] = [f for f in dados_app()["fixos"] if f["descricao"] == "Streaming"]; d["fixos"][0]["inicio"] = "01/11/2026"
+            q = abre_com(d, "05/11/2026"); paga(q); igual((SALDO(q), FIM_MES(q)), (3900, 3900)); vai_para(q, "10/11/2026"); igual(SALDO(q), 3900); q.context.close()
+            # estimativa: o pago cobre o lançado e depois o estimado
+            d = dados_pag(); d["cartoes"][0]["ultimaFatura"] = 1500; q = abre_com(d, "30/10/2026"); igual(FIM_MES(q, 1), 3500); paga(q, valor="1.300"); igual((SALDO(q), FIM_MES(q, 1)), (3700, 3500)); q.context.close()
+        _()
+        @teste("app: 'Paguei a fatura' com o saldo já corrigido na mão não desconta duas vezes; vários cartões; renomear o cartão e o backup mantêm o pagamento")
+        def _():
+            conta = lambda data: dados_pag()["conciliacoes"] + [{"data": data, "tipo": "Conta", "valorReal": 4000, "ateId": 1}]
+            q = abre_com(dados_pag(conciliacoes=conta("05/11/2026")), "05/11/2026"); paga(q, no_saldo=True); igual((SALDO(q), FIM_MES(q)), (4000, 4000)); vai_para(q, "11/11/2026"); igual(SALDO(q), 4000); q.context.close()
+            q = abre_com(dados_pag(conciliacoes=conta("06/11/2026")), "07/11/2026"); paga(q, data="2026-11-05"); igual(SALDO(q), 4000, "saldo informado depois do pagamento"); vai_para(q, "11/11/2026"); igual(SALDO(q), 4000); q.context.close()
+            d = dados_pag(); d["cartoes"].append({"nome": "Inter", "fechamento": 20, "fechamentoFevereiro": 20, "vencimento": 28, "cor": 1, "ultimaFatura": 0}); d["lancamentos"].append({**d["lancamentos"][0], "id": 2, "cartao": "Inter", "valor": 300, "valorAssinado": 300, "vencimentoFatura": "28/11/2026"})
+            q = abre_com(d, "05/11/2026"); q.tap('nav.tabs [data-tab="cartao"]'); q.wait_for_timeout(100); q.evaluate("() => document.querySelector('#cstack .ccw[data-ci=\"1\"] .cc').click()"); q.wait_for_timeout(300)
+            paga(q); igual((SALDO(q), FIM_MES(q)), (4700, 3700), "só a fatura do Inter foi paga")
+            edita(q, "cartoes", "cartoes.1.nome", "Banco Inter"); igual((SALDO(q), FIM_MES(q)), (4700, 3700)); igual(AD(q)["pagamentosFatura"][0]["cartao"], "Banco Inter")
+            q.reload(); q.wait_for_timeout(400); igual(SALDO(q), 4700); vai_para(q, "30/11/2026"); igual(SALDO(q), 3700); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
         nav.close()
 
     ok = sum(1 for r in RES if r[0]); falhas = [r for r in RES if not r[0]]

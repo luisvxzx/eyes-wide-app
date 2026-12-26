@@ -50,9 +50,9 @@ _Demo data, fictitious. The interface is in Brazilian Portuguese. / Dados de dem
 
 ## Status / Situação
 
-**EN —** In development, not finished. The forecast engine and the main screens (Summary, Forecast, Cards) work and are covered by a Playwright test suite (185 tests). The latest Android and iOS builds still need to be generated and checked on a device. The app is not on the app stores. There is no AI or Grok feature in the app yet.
+**EN —** In development, not finished. The forecast engine and the main screens (Summary, Forecast, Cards) work and are covered by a Playwright test suite (188 tests). The latest Android and iOS builds still need to be generated and checked on a device. The app is not on the app stores. There is no AI or Grok feature in the app yet.
 
-**PT —** Em desenvolvimento, não finalizado. O motor de previsão e as telas principais (Resumo, Previsão, Cartão) funcionam e são cobertos por uma suíte de testes Playwright (185 testes). As builds mais recentes de Android e iOS ainda precisam ser geradas e conferidas no aparelho. O app não está nas lojas. Ainda não há nenhum recurso de IA ou Grok no app.
+**PT —** Em desenvolvimento, não finalizado. O motor de previsão e as telas principais (Resumo, Previsão, Cartão) funcionam e são cobertos por uma suíte de testes Playwright (188 testes). As builds mais recentes de Android e iOS ainda precisam ser geradas e conferidas no aparelho. O app não está nas lojas. Ainda não há nenhum recurso de IA ou Grok no app.
 
 ## Roadmap: Grok integration (planned) / Integração com o Grok (planejada)
 

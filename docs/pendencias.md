@@ -28,6 +28,7 @@ Implementada e testada no Chromium. Falta:
 ## Correções de 26/12/2026
 - Testadas no Chromium. As cascas já têm o HTML novo; o APK versionCode 8 e a build 4 ainda não foram gerados, então saem com estas correções.
 - Falta a segunda cópia dos dados no Android (o iPhone já tem o espelho em arquivo): fica para a etapa das builds.
+- "Paguei a fatura" também entra no APK versionCode 8 e na build 4. Conferir no Android: campo de data e botão Voltar fechando a folha.
 - Open Finance: possibilidade para uma atualização futura.
 
 ## iOS (sideload)

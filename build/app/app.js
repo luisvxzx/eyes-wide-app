@@ -39,7 +39,7 @@ function grava(sozinho) {
 }
 function aplica() { sincroniza(); grava(); const y = scrollY; EW.render(D); scrollTo(0, y); }
 /* nunca repete um número já usado como marca de saldo informado (ateId), mesmo se o último lançamento for apagado */
-const maxId = (Dx = D) => Dx.lancamentos.reduce((m, l) => Math.max(m, +l.id || 0), 0);
+const maxId = (Dx = D) => Dx.lancamentos.concat(Dx.pagamentosFatura || []).reduce((m, l) => Math.max(m, +l.id || 0), 0);
 const novoId = (Dx = D) => (Dx.conciliacoes || []).reduce((m, c) => Math.max(m, +c.ateId || 0), maxId(Dx)) + 1;
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 
@@ -409,7 +409,7 @@ function catEl() {
   if (!f) { const v = document.createElement("div"); v.id = "ew-cveu"; v.className = "v2-veu ew-cveu"; v.addEventListener("click", fechaCat); document.body.appendChild(v);
     f = document.createElement("div"); f.id = "ew-cfolha"; f.className = "v2-folha ew-cfolha"; f.setAttribute("role", "dialog"); f.setAttribute("aria-modal", "true"); document.body.appendChild(f);
     f.addEventListener("click", cliqueCat);
-    f.addEventListener("input", ev => { if (ev.target.id === "ew-cbusca") { FC.busca = ev.target.value; const l = $("ew-clista"); if (l) l.innerHTML = listaCat(); } });
+    f.addEventListener("input", ev => { if (FC && FC.modo === "pag") { digitaPag(ev.target); return; } if (ev.target.id === "ew-cbusca") { FC.busca = ev.target.value; const l = $("ew-clista"); if (l) l.innerHTML = listaCat(); } });
     f.addEventListener("keydown", ev => { if (ev.key === "Enter" && ev.target.id === "ew-cnova") { ev.preventDefault(); confirmaNova(); } }); }
   return f;
 }
@@ -417,11 +417,12 @@ const catAberta = () => !!($("ew-cfolha") && $("ew-cfolha").classList.contains("
 const cabFolha = (t, s) => `<div class="v2-pega" aria-hidden="true"></div><div class="v2-fo-h"><span class="v2-li-t"><b>${t}</b><small>${s}</small></span><button type="button" class="v2-x" data-ewcat="fecha" aria-label="Fechar">✕</button></div>`;
 function abreCat(atual, escolhe) { FC = { modo: "cat", atual: atual || "", escolhe, busca: "", novo: false }; mostraCat(); }
 function mostraCat() {
-  const f = catEl(); f.setAttribute("aria-label", FC.modo === "rep" ? "Repetir um lançamento" : "Categoria"); f.innerHTML = htmlCat();
+  const f = catEl(); f.setAttribute("aria-label", FC.modo === "rep" ? "Repetir um lançamento" : FC.modo === "pag" ? "Paguei a fatura" : "Categoria"); f.innerHTML = htmlCat();
   $("ew-cveu").classList.add("on"); requestAnimationFrame(() => f.classList.add("on"));
 }
 function fechaCat() { const f = $("ew-cfolha"), v = $("ew-cveu"); if (f) f.classList.remove("on"); if (v) v.classList.remove("on"); FC = null; }
 function htmlCat() {
+  if (FC.modo === "pag") return htmlPag();
   if (FC.modo === "rep") return cabFolha("Repetir um lançamento", "Vai para " + esc(FC.destino)) + `<div class="v2-fo-l">${FC.itens.map((o, i) => `<button type="button" class="v2-fo-i ew-fo-b" data-ewcat="rep" data-i="${i}"><span class="v2-chip ${o.cr ? "cartao" : "diario"}" aria-hidden="true">${o.cr ? "C" : "D"}</span><span class="v2-li-t"><b>${esc(o.desc)}</b><small>${o.cr ? "Crédito" : "Débito"}${o.cat ? " · " + esc(o.cat) : ""} · ${esc(o.quando)}</small></span><span class="v2-li-v num">${fmt(o.v / 100)}</span></button>`).join("") || '<p class="v2-nota">Nenhum lançamento recente.</p>'}</div>`;
   if (FC.novo) return cabFolha("Nova categoria", "Ganha uma cor automática") + `<label class="ew-busca"><input id="ew-cnova" placeholder="Nome da categoria" autocomplete="off" enterkeyhint="done" value="${esc(FC.busca)}" aria-label="Nome da categoria"></label>
     <div class="ew-cbts"><button type="button" class="ob-voltar" data-ewcat="cancela">Cancelar</button><button type="button" class="ew-salvar" data-ewcat="cria">Criar</button></div>`;
@@ -442,8 +443,60 @@ function cliqueCat(ev) {
   else if (a === "novo") { FC.novo = true; FC.busca = FC.busca.trim(); $("ew-cfolha").innerHTML = htmlCat(); const i = $("ew-cnova"); if (i) i.focus(); }
   else if (a === "cancela") { FC.novo = false; $("ew-cfolha").innerHTML = htmlCat(); }
   else if (a === "cria") confirmaNova();
+  else if (a === "paga") salvaPag();
   else if (a === "rep") { const o = FC.itens[+b.dataset.i], e = FC.escolhe; fechaCat(); if (e) e(o); }
 }
+
+/* ---------- "Paguei a fatura" ----------
+   Aponta um pagamento feito antes do vencimento (inteiro ou uma parte). O dinheiro sai do saldo na data do pagamento e, no
+   vencimento, só o que faltar. A sobra do mês não muda: a compra é a mesma, só a data de sair da conta é outra. */
+function faturaDoCartao(n, k) {
+  const I = (EW.R.cartoes || [{ cartao: EW.R.fat.cartao, fat: EW.R.fat, fechada: EW.R.fechada }]).find(x => x.cartao.n === n);
+  return I ? [I.fat, I.fechada].find(f => f && f.k === k) : null;
+}
+function abrePag(n, k) {
+  const f = faturaDoCartao(n, k), c = D.cartoes.find(x => norm(x.nome) === n); if (!f || !c) return;
+  FC = { modo: "pag", c: c.nome, k, venc: f.venc, falta: f.falta, valor: f.falta > 0 ? fmtIn(f.falta) : "", data: iso(hoje()), noSaldo: false }; mostraCat();
+}
+/* o saldo informado no mesmo dia pode já contar este pagamento (só a pessoa sabe); o informado depois dele com certeza conta */
+function saldoInformado() {
+  const d = deIso(FC.data); if (!d) return "";
+  const ds = D.conciliacoes.filter(x => ["conta", "saldo inicial"].includes(norm(x.tipo))).map(x => T.parseData(x.data)).filter(Boolean);
+  return ds.some(x => x > d) ? "depois" : ds.some(x => +x === +d) ? "mesmo" : "";
+}
+function notaPag() {
+  const v = num(FC.valor), dif = r2(v - FC.falta), inf = saldoInformado();
+  return [v > 0 && dif < -0.004 ? "Vai ficar faltando " + fmt(-dif) + ", que sai da conta no vencimento." : v > 0 && dif > 0.004 ? fmt(dif) + " a mais do que está lançado. Se faltou lançar uma compra, lance: ela entra nesta fatura já paga." : "",
+    inf === "depois" ? "Você informou o saldo depois dessa data. Ele já conta este pagamento e não vai mudar." : ""].filter(Boolean).map(t => `<p class="ew-nota">${t}</p>`).join("");
+}
+function htmlPag() {
+  return cabFolha("Paguei a fatura", esc(FC.c) + " · vence em " + br(FC.venc)) + `<div class="ew-pag">
+    <label class="ew-campo"><span>Valor pago (R$)</span><input id="ew-pg-v" ${CENT} autocomplete="off" value="${esc(FC.valor)}"></label>
+    <label class="ew-campo"><span>Data do pagamento</span><input id="ew-pg-d" type="date" max="${iso(hoje())}" value="${esc(FC.data)}"></label>
+    <label class="ew-pg-s" id="ew-pg-sl" ${saldoInformado() === "mesmo" ? "" : "hidden"}><input type="checkbox" id="ew-pg-s"><span>O saldo que informei nesse dia já desconta este pagamento</span></label>
+    <div id="ew-pg-n">${notaPag()}</div></div>
+    <div class="ew-cbts"><button type="button" class="ob-voltar" data-ewcat="fecha">Cancelar</button><button type="button" class="ew-salvar" data-ewcat="paga">Salvar</button></div>`;
+}
+function digitaPag(e) {
+  if (e.id === "ew-pg-v") FC.valor = e.value; else if (e.id === "ew-pg-d") FC.data = e.value; else if (e.id === "ew-pg-s") FC.noSaldo = e.checked;
+  $("ew-pg-sl").hidden = saldoInformado() !== "mesmo"; $("ew-pg-n").innerHTML = notaPag();
+}
+function salvaPag() {
+  const v = num(FC.valor), d = deIso(FC.data);
+  if (!(v > 0)) { toast("Digite o valor."); return; }
+  if (!d || d > hoje()) { toast("Escolha a data do pagamento, até hoje."); return; }
+  const p = { id: novoId(), cartao: FC.c, mes: FC.k, data: br(d), valor: v }; if (FC.noSaldo && saldoInformado() === "mesmo") p.noSaldo = true;
+  const falta = r2(FC.falta - v); fechaCat();
+  D.pagamentosFatura = (D.pagamentosFatura || []).concat(p); aplica();
+  toast(falta > 0.004 ? "Pago " + fmt(v) + ", faltam " + fmt(falta) + "." : "Fatura paga · " + fmt(v), () => { tiraPag(p.id); aplica(); });
+}
+const tiraPag = id => { D.pagamentosFatura = (D.pagamentosFatura || []).filter(p => p.id !== id); };
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("[data-ewpag]"); if (b) { abrePag(b.dataset.c, b.dataset.ewpag); return; }
+  const x = ev.target.closest("[data-ewpagx]"); if (!x) return;
+  const p = (D.pagamentosFatura || []).find(y => String(y.id) === x.dataset.ewpagx); if (!p) return;
+  tiraPag(p.id); aplica(); toast("Pagamento desfeito.", () => { D.pagamentosFatura.push(p); aplica(); });
+});
 
 /* ---------- telas cheias (por cima de tudo, com voltar próprio) ---------- */
 const VOLTA_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
@@ -955,7 +1008,7 @@ function conclui() {
   } else {
     /* edição: renomear cartão leva os lançamentos junto; saldo diferente vira uma conferência de saldo de hoje */
     const nomeNovo = new Map(); OB.cartoes.forEach((c, i) => { if (c.orig && cartoes[i] && norm(c.orig) !== norm(cartoes[i].nome)) nomeNovo.set(norm(c.orig), cartoes[i].nome); });
-    D.lancamentos.concat(D.fixos || []).forEach(x => { const n = x.cartao && nomeNovo.get(norm(x.cartao)); if (n) x.cartao = n; });
+    D.lancamentos.concat(D.fixos || [], D.pagamentosFatura || []).forEach(x => { const n = x.cartao && nomeNovo.get(norm(x.cartao)); if (n) x.cartao = n; });
     /* renomear conta fixa: os pagamentos dela guardam o id e continuam ligados (o nome antigo fica no histórico) */
     const trocou = new Set(rendas.concat(contas).filter(f => f.id && antigos.get(f.id).descricao !== f.descricao).map(f => f.id));
     if (trocou.size) { const de = new Map(T.vinculoIds(D)); D.lancamentos.forEach(l => { if (trocou.has(de.get(l.id))) l.fixoId = de.get(l.id); }); }
