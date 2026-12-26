@@ -2858,6 +2858,7 @@ function fotografa(D){
     i, id: f.id, desc: f.descricao, n: norm(f.descricao), valor: parseNum(f.valor), variavel: sim(f.valorVariavel),
     tol: (function(v){ v = parseNum(String(f.tolerancia == null ? "" : f.tolerancia).replace("%", "")); return v > 0 && v < 1 ? v * 100 : v; })(), cat: norm(f.categoria), sub: f.subcategoria, nat: norm(f.natureza),
     dia: parseNum(f.diaCobranca), cartao: f.cartao || "", inicio: parseData(f.inicio), fim: parseData(f.fim),
+    mesAnual: parseNum(f.mesAnual) || 0,   // modo app: 1 a 12 = acontece uma vez por ano, só nesse mês (IPVA, matrícula, 13º); 0 = todo mês
     ativo: f.ativo === undefined || f.ativo === "" ? true : sim(f.ativo)
   }));
   const lanc = (D.lancamentos || []).map(l => {
@@ -2933,6 +2934,7 @@ function fixoAtivoEm(f, k){
   if (!f.ativo) return false;
   if (f.inicio && mk(f.inicio) > k) return false;
   if (f.fim && mk(f.fim) < k) return false;
+  if (f.mesAnual && +k.slice(5) !== f.mesAnual) return false;
   return true;
 }
 /* Vínculo lançamento → fixo (cada lançamento pertence a no máximo UM fixo):
@@ -2947,6 +2949,7 @@ function vincularFixos(fixos, lanc){
   const mes = l => l.cat === "cartao" ? l.mesVenc : l.mes;
   const ocupado = new Set();
   lanc.forEach(l => {
+    if (l.origem === "estorno") { l.fixo = null; return; }   // modo app: devolução de uma compra, mesmo com o nome de uma conta fixa
     const porId = l.fixoId ? fixos.find(f => f.id === l.fixoId && f.cat === l.cat) : null;
     if (porId) { l.fixo = porId; ocupado.add(porId.i + "|" + mes(l)); return; }
     const fs = fixos.filter(f => f.cat === l.cat && f.n && l.n.indexOf(f.n) >= 0).sort((a, b) => b.n.length - a.n.length);
@@ -2955,7 +2958,7 @@ function vincularFixos(fixos, lanc){
   });
   const cand = [];
   lanc.forEach(l => {
-    if (l.fixo || !l.n) return;
+    if (l.fixo || !l.n || l.origem === "estorno") return;
     const fs = fixos.filter(f => f.cat === l.cat && f.n && p1(f.n) === p1(l.n));
     if (fs.length !== 1) return;
     const f = fs[0], ref = f.valor, tol = Math.max(f.tol || 0, 5) / 100;
@@ -3275,7 +3278,9 @@ function parcelamentos(S){
 
 /* ---------- formatação ---------- */
 const NF = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 2 });
-function fmt(v){ return NF.format(r2(v || 0) + 0).replace(/\u00a0/g, " "); }
+let oculto = false;   // modo app: botão do olho no topo; vale para todo valor escrito na tela
+const TAPA = "••••";
+function fmt(v){ return oculto ? "R$ " + TAPA : NF.format(r2(v || 0) + 0).replace(/\u00a0/g, " "); }
 function fmtD(d){ return d ? String(d.getDate()).padStart(2,"0") + "/" + String(d.getMonth()+1).padStart(2,"0") + "/" + d.getFullYear() : "—"; }
 function fmtP(p){ return p == null || !isFinite(p) ? "—" : (p*100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%"; }
 
@@ -3604,7 +3609,7 @@ function calcular(D){
     reservaInicial, ecoTotal, reservaAcumulada: r2(reservaInicial + ecoTotal), ultimasCompras, verif: verificacoes(S) };
 }
 
-return { umaVez, diarioInfo: D => { const S = prepara(D); return S.app ? diarioApp(S) : null; }, previsaoDe: (D, k) => previsaoMes(prepara(D), k), mesItensDe: (D, k) => mesItens(prepara(D), k), soLancados, contasPendentesDe: D => contasPendentes(prepara(D)), vinculoIds: D => prepara(D).lanc.filter(l => l.fixo).map(l => [l.id, l.fixo.id]), vinculoFixos: D => { const S = prepara(D); return S.lanc.map(l => [l.id, (fixoDoLanc(S, l) || {}).desc || null]); }, calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
+return { umaVez, oculta: v => { if (v !== undefined) oculto = !!v; return oculto; }, diarioInfo: D => { const S = prepara(D); return S.app ? diarioApp(S) : null; }, previsaoDe: (D, k) => previsaoMes(prepara(D), k), mesItensDe: (D, k) => mesItens(prepara(D), k), soLancados, contasPendentesDe: D => contasPendentes(prepara(D)), vinculoIds: D => prepara(D).lanc.filter(l => l.fixo).map(l => [l.id, l.fixo.id]), vinculoFixos: D => { const S = prepara(D); return S.lanc.map(l => [l.id, (fixoDoLanc(S, l) || {}).desc || null]); }, calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
 })();
 
 /* ============================================================
@@ -3831,9 +3836,9 @@ function proximosMovimentos(SL, n){
   return out.slice(0, n);
 }
 /* ---------------- RESUMO do app (UI v2): herói do mês, previsão do próximo mês co-herói, faixa de meses, ações ---------------- */
-const v2Heroi = v => { const s = fmt(Math.abs(v)).replace("R$ ", ""), i = s.lastIndexOf(",");
+const v2Heroi = v => { if (T.oculta()) return `<span class="v2-int">R$ ••••</span>`; const s = fmt(Math.abs(v)).replace("R$ ", ""), i = s.lastIndexOf(",");
   return `<span class="v2-rs">${v < 0 ? "−" : ""}R$</span><span class="v2-int">${s.slice(0, i)}</span><span class="v2-cent">${s.slice(i)}</span>`; };
-const v2Reais = v => (v < 0 ? "−" : "") + "R$ " + Math.round(Math.abs(v)).toLocaleString("pt-BR");   // sem centavos (D3)
+const v2Reais = v => T.oculta() ? "R$ ••••" : (v < 0 ? "−" : "") + "R$ " + Math.round(Math.abs(v)).toLocaleString("pt-BR");   // sem centavos (D3)
 function v2Termometro(pL, pE, estim){
   const fin = v => isFinite(v) ? Math.max(0, v) : 9.99, a = fin(pL), b = fin(pE);
   const esc = Math.max(1.04, (estim ? Math.max(a, b) : a) * 1.04), w = v => (100 * Math.min(v, esc) / esc).toFixed(2) + "%";
@@ -3842,6 +3847,22 @@ function v2Termometro(pL, pE, estim){
       <b class="v2-mk" style="left:${w(.8)}"></b><b class="v2-mk c" style="left:${w(1)}"></b></div>
     <div class="v2-esc" aria-hidden="true"><span style="left:0">0</span><span style="left:${w(.8)}">80%</span><span class="c" style="left:${w(1)}">100%</span></div>
     <div class="v2-leg"><span><i class="sq"></i>${fmtP(pL)} lançado</span>${estim ? `<span><i class="hq"></i>${fmtP(pE)} com estimativas</span>` : `<span>estimativas desligadas</span>`}</div></div>`;
+}
+/* quanto dá para gastar hoje no dia a dia: o que sobra do mês sem a estimativa do dia a dia e com a meta guardada, dividido pelos dias que
+   faltam (contando hoje). O saldo também manda: se ele fica mais baixo que isso em algum dia até o fim do mês, vale ele. */
+function podeHoje(){
+  const A = R.atual, h = R.S.hoje; if (!(A.entradas + A.entradasPrev > 0)) return null;
+  const jaHoje = r2(R.S.lanc.filter(l => l.cat === "diario" && +l.data === +h).reduce((a, l) => a + l.va, 0)), dias = A.diasRestantes + 1;
+  const doMes = r2(A.performance + A.prevDiario - (R.S.semMeta ? 0 : A.faltaMeta) + jaHoje);
+  const P1 = T.simular(D0, [], { meses: 1, estimativas: false }), mn = P1.conhecido && P1.linhas[0].minBase, daConta = mn ? r2(mn.base + jaHoje) : Infinity;
+  const livre = Math.min(doMes, daConta), porDia = Math.max(0, livre) / dias;
+  return { jaHoje, dias, livre, porDia: Math.floor(porDia * 100) / 100, resta: r2(porDia - jaHoje), pelaConta: daConta < doMes };
+}
+function linhaPodeHoje(){
+  const p = podeHoje(); if (!p) return "";
+  const v = p.livre <= 0 || p.resta <= 0 ? 0 : p.resta, base = p.pelaConta ? "para o saldo da conta não faltar até o fim do mês" : R.S.semMeta || !(R.atual.meta > 0) ? "para chegar ao fim do mês no azul" : "para fechar o mês no azul e com a meta guardada";
+  const txt = p.livre <= 0 ? "O mês já está no limite: o melhor é não gastar no dia a dia" : p.resta <= 0 ? `Você já gastou ${fmt(p.jaHoje)} hoje; o ideal era até ${fmt(p.porDia)}` : (p.jaHoje > 0 ? `Já descontados os ${fmt(p.jaHoje)} de hoje, ` : "Por dia, ") + base;
+  return `<div class="v2-linha ew-hoje" id="ew-hoje"><span><b>Pode gastar hoje</b><small>${txt}</small></span><b class="num ${v > 0 ? "" : "neg"}">${fmt(v)}</b></div>`;
 }
 function renderResumoApp(){
   const A = R.atual, P = R.prox, Q = T.soLancados(P), hd = R.S.hoje.getDate(), nd = T.diasNoMes(R.kh), faltam = nd - hd, estim = UI.estim;
@@ -3875,7 +3896,7 @@ function renderResumoApp(){
     <div class="v2-vir-est"><span>Com as estimativas</span><b class="num ${P.saldo < 0 ? "neg" : ""}">${estim ? fmt(P.saldo) : "desligadas"}</b></div>
     ${v2Termometro(Q.pct, P.pct, estim)}</div>
     <button type="button" class="v2-linha" data-v2prev="${R.kh}"><span><b>${atualN} ${A.performance >= 0 ? "deve sobrar" : "deve faltar"}</b><small>Faltam ${faltam} ${faltam === 1 ? "dia" : "dias"}</small></span><b class="num ${A.performance < 0 ? "neg" : "pos"}">${fmt(Math.abs(A.performance))}</b><span class="chev" aria-hidden="true">›</span></button>`;
-  $("tab-resumo").innerHTML = aviso + (virada ? heroiVirada : heroiAtual + blocoPrev) + `
+  $("tab-resumo").innerHTML = aviso + (virada ? heroiVirada + linhaPodeHoje() : heroiAtual + linhaPodeHoje() + blocoPrev) + `
   <section class="v2-fx"><div class="v2-fx-h"><span>PRÓXIMOS MESES</span><button type="button" class="v2-lnk" data-v2hz="1">Ver horizonte</button></div>
     <div class="v2-fx-l">${faixa}</div></section>
   <div class="v2-acoes"><button type="button" class="v2-pil" data-mc="todas"><i class="v2-pil-i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></svg></i>Extrato</button></div>`;
@@ -4588,6 +4609,13 @@ function contaPerf(m){
   <div class="fx">${F("entrada", "−", "(", "saida", "+", "diario", "+", "cartao", "+", "prevDiario", ")", "−", "economia")}</div>
   <div class="fx fx2">${F("entrada", "−", "custoVida", "−", "economia")}</div>`;
 }
+/* previsto contra realizado: a sobra que o app previa na primeira abertura de cada mês (D.previsoes, gravada pelo app) e a que aconteceu */
+function prevReal(PM){
+  const G = D0.previsoes || {}, ms = PM.filter(m => G[m.k]).reverse(); if (!ms.length) return "";
+  const s = v => (v < 0 ? "−" : "") + fmt(Math.abs(v));
+  return `<div class="v2-sec2">PREVISTO CONTRA REALIZADO</div><div class="v2-lista" id="ew-prev-real">${ms.map(m => { const g = G[m.k], dif = r2(m.performance - g.sobra);
+    return `<div class="v2-li v2-kv"><span class="v2-li-t"><b>${rotMes(m.k)}</b><small>previsto em ${g.em.slice(0, 5)}: ${s(g.sobra)}<br>${m.aberto ? "agora" : "realizado"}: ${s(m.performance)}</small></span><span class="v2-li-v num ${dif < 0 ? "neg" : ""}">${dif ? (dif < 0 ? "− " : "+ ") + fmt(Math.abs(dif)) : "igual"}</span></div>`; }).join("")}</div>`;
+}
 function renderPerformanceApp(){
   const PM = R.porMes, fech = PM.filter(m => !m.aberto), base = fech.length ? fech : PM;
   const melhor = base.reduce((a, b) => b.performance > a.performance ? b : a, base[0]), pior = base.reduce((a, b) => b.performance < a.performance ? b : a, base[0]);
@@ -4600,6 +4628,7 @@ function renderPerformanceApp(){
   <div class="v2-lista">${PM.slice().reverse().map(m => `<button type="button" class="v2-sl" data-v2perf="${m.k}"><span class="v2-sl-l"><span class="v2-li-t"><b>${rotMes(m.k)}</b><small>${m.aberto ? "mês aberto · com a previsão do dia a dia" : m.k === melhor.k && base.length > 1 ? "melhor mês" : m.k === pior.k && base.length > 1 ? "pior mês" : m.performance >= 0 ? "sobrou dinheiro" : "faltou dinheiro"}</small></span>
       <span class="v2-li-v num ${m.performance < 0 ? "neg" : ""}">${m.performance < 0 ? "−" : ""}${fmt(Math.abs(m.performance))}</span><span class="chev" aria-hidden="true">›</span></span>
       <span class="v2-sl-b"><i class="${m.performance < 0 ? "c" : ""} ${m.aberto ? "ab" : ""}" style="width:${(100 * Math.abs(m.performance) / maxAbs).toFixed(1)}%"></i></span></button>`).join("")}</div>
+  ${prevReal(PM)}
   <p class="v2-nota">Toque num mês para ver a conta. O mês aberto conta a previsão do dia a dia dos dias que faltam e fica fora de melhor, pior e média.</p>`;
 }
 function renderPerformance(){
@@ -4699,6 +4728,13 @@ function v2MvDia(d){
 /* app: gasto real lançado (Mais › Gastos por categoria e o extrato dela): dia a dia, cartão e contas fixas pagas, pela data da compra;
    sem estimativa, sem Recebi nem Guardei, sem o que veio do onboarding, da implantação ou de ajuste */
 const ORIG_INI = ["onboarding", "implantacao", "ajuste"];
+/* gasto do mês por categoria com o ritmo: conta fixa conta pelo que já foi pago; o resto (dia a dia e cartão) é projetado pelos dias que passaram */
+function ritmoCat(){
+  const h = R.S.hoje, hd = h.getDate(), nd = T.diasNoMes(R.kh), m = new Map();
+  R.S.lanc.filter(l => gastoReal(l, new Date(h.getFullYear(), h.getMonth(), 1), h)).forEach(l => { const o = m.get(l.sub || "") || { total: 0, fixo: 0 }; o.total = r2(o.total + l.va); if (l.cat === "saida" || l.fixo) o.fixo = r2(o.fixo + l.va); m.set(l.sub || "", o); });
+  m.forEach(o => { o.porDia = Math.max(0, o.total - o.fixo) / hd; o.previsto = r2(o.fixo + o.porDia * nd); });
+  return m;
+}
 const gastoReal = (l, desde, ate) => ["diario", "cartao", "saida"].includes(l.cat) && !ORIG_INI.includes(l.origem) && l.va !== 0 && l.data >= desde && l.data <= ate;
 function gastosPorCat(desde, ate){
   const m = new Map();
@@ -4711,7 +4747,7 @@ function renderMovPer(){
   const tot = r2(lista.reduce((a, l) => a + l.va, 0)), grupos = [];
   lista.forEach(l => { const g = v2MvDia(l.data); if (!grupos.length || grupos[grupos.length - 1][0] !== g) grupos.push([g, []]); grupos[grupos.length - 1][1].push(l); });
   const linha = l => `<button type="button" class="v2-li mv-l" data-lid="${esc(l.id)}"><span class="v2-chip ${l.cat}" aria-hidden="true">${esc((String(l.sub || l.desc || "?").trim()[0] || "?").toUpperCase())}</span>
-    <span class="v2-li-t"><b>${esc(l.desc)}</b><small>${v2MvMeta(l, nomeC)}</small></span><span class="v2-li-v num">− ${fmt(Math.abs(l.va))}</span></button>`;
+    <span class="v2-li-t"><b>${esc(l.desc)}</b><small>${v2MvMeta(l, nomeC)}</small></span><span class="v2-li-v num">${l.va < 0 ? "+" : "−"} ${fmt(Math.abs(l.va))}</span></button>`;
   $("tab-mov").innerHTML = `<div class="v2-mv-top"><button type="button" class="v2-mv-x" data-mvvolta="1" aria-label="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 class="v2-mv-t">Movimentações</h1></div>
   <div class="v2-mv-h"><span class="v2-ph-l">${esc(P.cat || "Sem categoria")} · ${esc(P.rot)}</span><b class="v2-mv-v num">${fmt(tot)}</b></div>
   <div class="v2-mv-mes"><span class="v2-mv-n" id="mv-per-n">${lista.length} ${lista.length === 1 ? "lançamento" : "lançamentos"} · de ${fmtD(P.desde)} a ${fmtD(P.ate)}</span></div>
@@ -4991,7 +5027,7 @@ $("tema-sw").addEventListener("click", () => {
   if (UI.tab === "simulacao") pmcDraw();
 });
 /* ganchos para o módulo do app (versão sem planilha); na versão da planilha ninguém usa */
-window.EW = { render: d => render(d), mostra: t => mostra(t), pills: () => pills(), gastosPorCat: (de, ate) => gastosPorCat(de, ate), get D() { return D0; }, get R() { return R; }, UI, esc, fmt, fmtD, ic };
+window.EW = { render: d => render(d), mostra: t => mostra(t), pills: () => pills(), gastosPorCat: (de, ate) => gastosPorCat(de, ate), ritmoCat: () => ritmoCat(), get D() { return D0; }, get R() { return R; }, UI, esc, fmt, fmtD, ic };
 if (DADOS.meta.origem === "app") D0 = DADOS; else render(DADOS);   // no app, quem faz o primeiro desenho é o app.js
 })();
 if (typeof module !== "undefined") module.exports = T;
