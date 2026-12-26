@@ -55,7 +55,8 @@ ok(alt * 0.8 < dentro < alt - 20, f"a página fica fora das barras do sistema ({
 
 DADOS = {"meta": {}, "config": {"inicioApp": "01/10/2026", "semMeta": True}, "cartoes": [], "fixos": [], "conciliacoes": [{"data": "01/10/2026", "tipo": "Saldo inicial", "valorReal": 5000, "ateId": 0}],
   "lancamentos": [{"id": 1, "data": "02/10/2026", "descricao": "Padaria", "valor": 25, "valorAssinado": 25, "sinal": "+", "categoria": "Diário", "origem": "App"}]}
-js("localStorage.setItem('eyeswide.prefs.v1', '{\\"entendaVisto\\":true}'); localStorage.setItem('eyeswide.dados.v1', %s); location.reload()" % json.dumps(json.dumps(DADOS))); time.sleep(4)
+PREFS = {"entendaVisto": True}   # sem isso, a explicação do primeiro número abre por cima e o voltar fecha ela antes
+js("localStorage.setItem('eyeswide.prefs.v1', %s); localStorage.setItem('eyeswide.dados.v1', %s); location.reload()" % tuple(json.dumps(json.dumps(x)) for x in (PREFS, DADOS))); time.sleep(4)
 espera(lambda: "Padaria" in js("EWAndroid.lerEspelho()"), "a segunda cópia não nasceu na abertura")
 js("localStorage.clear()"); time.sleep(6)   # o WebView grava no disco com atraso
 adb("shell", "am", "force-stop", PACOTE); abre()
