@@ -7,6 +7,8 @@ Rode depois de **qualquer** alteração no painel, a partir da raiz do projeto:
 Saída esperada: `203/203 testes passaram`. Capturas de cada aba ficam em `saida/` para você conferir o visual.
 O teste procura o `Codigo.gs` na mesma pasta do painel.
 
+Mexeu só no cálculo (`build/motor.js`)? `node testes/motor.js` confere as regras principais em menos de um segundo, sem navegador. A suíte completa continua valendo antes de publicar.
+
 ## O que os testes travam
 - **Cálculos**: números conferidos à mão (performance, fatura, corte do cartão, alerta 80%, saldo) e o `golden.json`, que guarda todos os números do motor. Mudou 1 centavo, falha.
 - **Contrato do arquivo**: um bloco DADOS só, nada de rede.

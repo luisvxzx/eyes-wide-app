@@ -1,7 +1,7 @@
 """Gera o EYES WIDE em modo app (sem planilha): app/eyes-wide-app.html"""
 import pathlib
 B = pathlib.Path(__file__).resolve().parent
-t = (B / 'template2.html').read_text(encoding='utf-8')
+t = (B / 'template2.html').read_text(encoding='utf-8').replace('/*EW-MOTOR*/\n', (B / 'motor.js').read_text(encoding='utf-8'), 1)
 INI, FIM = '/* ===== DADOS-TERMOMETRO-INICIO ===== */', '/* ===== DADOS-TERMOMETRO-FIM ===== */'
 CARREGA = """
 const DADOS = (function () {

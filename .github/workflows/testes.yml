@@ -41,6 +41,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - run: node testes/motor.js
       - run: python3 ferramentas/gerar.py
       - name: O HTML do repositório é o que o código-fonte gera
         run: git diff --exit-code --stat

@@ -50,9 +50,9 @@ _Demo data, fictitious. The interface is in Brazilian Portuguese. / Dados de dem
 
 ## Status / Situação
 
-**EN —** In development, not finished. The forecast engine and the main screens (Summary, Forecast, Cards) work and are covered by a Playwright test suite (190 tests). The latest Android and iOS builds still need to be generated and checked on a device. The app is not on the app stores. There is no AI or Grok feature in the app yet.
+**EN —** In development, not finished. The forecast engine and the main screens (Summary, Forecast, Cards) work and are covered by a Playwright test suite (203 tests), plus fast engine tests that need no browser. The latest Android and iOS builds still need to be generated and checked on a device. The app is not on the app stores. There is no AI or Grok feature in the app yet.
 
-**PT —** Em desenvolvimento, não finalizado. O motor de previsão e as telas principais (Resumo, Previsão, Cartão) funcionam e são cobertos por uma suíte de testes Playwright (190 testes). As builds mais recentes de Android e iOS ainda precisam ser geradas e conferidas no aparelho. O app não está nas lojas. Ainda não há nenhum recurso de IA ou Grok no app.
+**PT —** Em desenvolvimento, não finalizado. O motor de previsão e as telas principais (Resumo, Previsão, Cartão) funcionam e são cobertos por uma suíte de testes Playwright (203 testes) e por testes rápidos do motor, sem navegador. As builds mais recentes de Android e iOS ainda precisam ser geradas e conferidas no aparelho. O app não está nas lojas. Ainda não há nenhum recurso de IA ou Grok no app.
 
 ## Roadmap: Grok integration (planned) / Integração com o Grok (planejada)
 
@@ -91,7 +91,8 @@ python testes/rodar.py painel-termometro.html
 
 | Path | What it is |
 |---|---|
-| `build/template2.html` | Calculation engine + UI, shared by the app and the spreadsheet panel |
+| `build/motor.js` | Calculation engine, no screen code; shared by the app and the spreadsheet panel |
+| `build/template2.html` | UI shared by the app and the spreadsheet panel |
 | `build/app/` | App-only code (onboarding, entry sheet, local storage) and the built single-file app |
 | `ferramentas/gerar.py` | Builds everything and copies the app HTML to the Android and iOS shells |
 | `painel-termometro.html`, `Codigo.gs` | Panel version that reads a Google Sheets spreadsheet (optional) |
@@ -102,9 +103,9 @@ python testes/rodar.py painel-termometro.html
 
 ## Privacy / Privacidade
 
-**EN —** EYES WIDE runs entirely on your device. No account, no server, no analytics, no network requests. Your data is stored locally (browser `localStorage` / the app's own storage) and can be backed up from the app. There is no bank connection: you enter everything yourself.
+**EN —** EYES WIDE runs entirely on your device. No account, no server, no analytics, no network requests. Your data is stored locally (browser `localStorage` / the app's own storage) and can be backed up from the app. There is no bank connection: you type entries in or import a statement file (OFX/CSV), which is read on the device.
 
-**PT —** O EYES WIDE roda inteiramente no seu aparelho. Sem conta, sem servidor, sem analytics, sem requisição de rede. Seus dados ficam guardados localmente (`localStorage` do navegador / armazenamento do próprio app) e podem ser salvos em backup pelo app. Não há conexão com banco: você mesmo lança tudo.
+**PT —** O EYES WIDE roda inteiramente no seu aparelho. Sem conta, sem servidor, sem analytics, sem requisição de rede. Seus dados ficam guardados localmente (`localStorage` do navegador / armazenamento do próprio app) e podem ser salvos em backup pelo app. Não há conexão com banco: você lança à mão ou importa um arquivo de extrato (OFX/CSV), lido no próprio aparelho.
 
 ## Built by / Feito por
 

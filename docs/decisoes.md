@@ -113,3 +113,6 @@ Fase nativa que estava prevista. Tudo começa desligado e fica em Mais › Neste
 - **Conta separada** (vale-refeição, vale-alimentação): saldo próprio, fora do saldo, da sobra, da média e da previsão. O gasto dela aparece só em Gastos por categoria e nos limites.
 - **Corrigir o saldo** de uma conta grava a diferença (`ajustesConta`) e não uma conferência nova, para não sumir com contas pendentes. O saldo digitado em Editar é o da principal; a conferência guarda quanto havia em cada uma das outras.
 - **Remover** passa o saldo para a principal; a separada só deixa de aparecer. O histórico fica.
+
+## Motor separado da tela (26/12/2026)
+O cálculo saiu de `build/template2.html` e ficou em `build/motor.js`; o gerador junta os dois no mesmo HTML de antes (byte a byte igual no dia da separação). Ganha testes em menos de um segundo (`node testes/motor.js`).
