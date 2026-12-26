@@ -2525,6 +2525,100 @@ def main():
             igual(AD(q)["cartoes"], []); assert not q.erros, q.erros[:3]; q.context.close()
             assert pg.locator("#ew-add, #ew-ob").count() == 0 and pg.evaluate("() => typeof EW_APP") == "undefined"
         _()
+        # ---- correções de 26/12/2026: previsão, edição e proteção dos dados ----
+        def dados_app(**x):
+            fx = lambda i, d, v, cat, dia_, cartao="", **y: {"id": i, "descricao": d, "valor": v, "valorVariavel": "Não", "tolerancia": 0, "categoria": cat, "subcategoria": "", "natureza": "Fixa", "diaCobranca": dia_, "cartao": cartao, "inicio": "01/10/2026", "fim": "", "ativo": "Sim", **y}
+            d = {"meta": {}, "config": {"inicioApp": "01/10/2026", "semMeta": True}, "lancamentos": [],
+                 "cartoes": [{"nome": "Nubank", "fechamento": 3, "fechamentoFevereiro": 3, "vencimento": 10, "cor": 0, "ultimaFatura": 0}],
+                 "fixos": [fx("f1", "Aluguel", 1000, "Saída", 10), fx("f2", "Streaming", 100, "Cartão", "", "Nubank")],
+                 "conciliacoes": [{"data": "01/10/2026", "tipo": "Saldo inicial", "referencia": "Início do app", "valorReal": 5000, "ateId": 0}]}
+            d.update({k: v for k, v in x.items() if k != "so"})
+            if x.get("so"): d["fixos"] = [f for f in d["fixos"] if f["descricao"] == x["so"]]
+            return d
+        def abre_com(d, hoje, texto=None):
+            c = app_ctx(hoje); t = texto if texto is not None else json.dumps(d, ensure_ascii=False)
+            c.add_init_script("if (!localStorage.getItem('eyeswide.dados.v1')) localStorage.setItem('eyeswide.dados.v1', %s);" % json.dumps(t)); return abre(APP_URL, ctx=c)
+        def vai_para(q, hoje): q.evaluate("h => localStorage.setItem('eyeswide.hoje', h)", hoje); q.reload(); q.wait_for_timeout(400)
+        def edita(q, item, campo, valor):
+            q.evaluate("() => EW.mostra('resumo')"); abre_mais(q); q.tap('#tab-mais [data-ewm="editar"]'); q.tap(f'#tab-editar [data-ewe="{item}"]')
+            q.fill(f'[data-f="{campo}"]', valor); q.tap('#ew-ob [data-ob="prox"]'); q.wait_for_timeout(450)
+        SALDO = lambda q: q.evaluate("() => T.simular(EW_TESTE.D, [], { meses: 2 }).saldoHoje")
+        FIM_MES = lambda q, i=0: q.evaluate("i => T.simular(EW_TESTE.D, [], { meses: 2 }).linhas[i].fimBase", i)
+        @teste("app: fixo de cartão sai do saldo quando a fatura vence, uma vez por mês; apagado não volta; refazer a implantação não duplica; não vira base da média de avulsos")
+        def _():
+            q = abre_com(dados_app(so="Streaming"), "09/10/2026"); igual(SALDO(q), 5000); igual(FIM_MES(q), 4900, "previsto antes do vencimento")
+            vai_para(q, "10/10/2026"); igual(SALDO(q), 4900, "no dia do vencimento"); igual(FIM_MES(q), 4900)
+            q.reload(); q.wait_for_timeout(400); igual(SALDO(q), 4900, "recarregar não lança de novo")
+            vai_para(q, "15/12/2026"); igual(SALDO(q), 4700, "três faturas vencidas"); perto(q.evaluate("() => EW.R.porMes.find(m => m.k === '2026-11').cartao"), 100)
+            igual(q.evaluate("() => EW.R.m3.base.length"), 0, "fatura só com fixo não é base da média")
+            igual(q.locator("#ew-cd-ban").count(), 1, "lançamento automático não conta como dia lançado")
+            q.evaluate("() => EW_TESTE.abreFolha(EW_TESTE.D.lancamentos.at(-1))"); q.wait_for_timeout(150); q.tap('#ew-folha [data-ew="apagar"]'); q.wait_for_timeout(200)
+            igual(SALDO(q), 4800); q.reload(); q.wait_for_timeout(400); igual(SALDO(q), 4800, "apagado não volta")
+            q.context.close()
+            q = abre_com(dados_app(so="Streaming"), "15/10/2026"); prox = lambda: (q.tap('#ew-imp [data-im="prox"]'), q.wait_for_timeout(60))
+            abre_mais(q); q.tap('#tab-mais [data-ewm="implantar"]'); q.tap('[data-ewcomecar]'); q.wait_for_timeout(100)
+            q.fill('[data-g="total"]', cents("300")); prox(); igual(q.input_value('[data-g="fixos.0.desc"]'), "Streaming", "fixo já cadastrado vem preenchido"); prox(); prox()
+            assert "200,00" in q.inner_text("#ew-imp") and "Já lançadas" not in q.inner_text("#ew-imp"), q.inner_text("#ew-imp")
+            prox(); q.tap('#ew-imp [data-im="novoTem"][data-v="0"]'); prox(); q.tap('#ew-imp [data-im="naosei"]'); q.wait_for_timeout(200)
+            igual(len([l for l in AD(q)["lancamentos"] if l["descricao"] == "Streaming"]), 1); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: conta fixa não confirmada continua pendente e na projeção depois da virada do mês (inclusive no último dia); confirmar entra na data certa; dispensar e desfazer")
+        def _():
+            q = abre_com(dados_app(so="Aluguel"), "31/10/2026"); igual(FIM_MES(q, 1), 3000, "no último dia do mês, o aluguel de outubro ainda pesa em novembro")
+            vai_para(q, "02/11/2026"); t = q.inner_text("#ew-contas"); assert "Aluguel" in t and "venceu em 10/10" in t, t
+            igual(SALDO(q), 5000); igual(FIM_MES(q), 3000, "outubro atrasado + novembro")
+            q.screenshot(path=str(SAIDA / "app_contas_atrasadas.png"))
+            for s in ("[data-ewconf]", "[data-ewdisp]"): assert q.locator("#ew-contas " + s).first.bounding_box()["height"] >= 44, s
+            assert q.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), "rolagem lateral"
+            q.tap('[data-ewdisp="0"]'); q.wait_for_timeout(150); igual(q.locator("#ew-contas").count(), 0); igual(FIM_MES(q), 4000)
+            q.tap("#ew-toast button"); q.wait_for_timeout(150); igual(FIM_MES(q), 3000, "desfazer")
+            q.tap('[data-ewconf="0"]'); q.wait_for_timeout(150); igual(AD(q)["lancamentos"][-1]["data"], "10/10/2026"); igual(SALDO(q), 4000); igual(FIM_MES(q), 3000)
+            igual(q.locator("#ew-contas").count(), 0); q.context.close()
+            # saldo informado depois do vencimento já considera a conta
+            d = dados_app(so="Aluguel"); d["conciliacoes"].append({"data": "20/10/2026", "tipo": "Conta", "valorReal": 4000, "ateId": 0})
+            q = abre_com(d, "02/11/2026"); igual(q.locator("#ew-contas").count(), 0); igual(FIM_MES(q), 3000); q.context.close()
+        _()
+        @teste("app: vencimento 29, 30 ou 31 cai no último dia dos meses curtos (cartão e conta fixa); compras já gravadas na fatura errada são corrigidas")
+        def _():
+            c30 = [{"nome": "Nubank", "fechamento": 23, "fechamentoFevereiro": 23, "vencimento": 30, "cor": 0}]
+            l = {"id": 1, "data": "25/01/2027", "descricao": "Mesa", "valor": 50, "valorAssinado": 50, "sinal": "+", "categoria": "Cartão", "cartao": "Nubank", "parcela": 1, "totalParcelas": 2, "vencimentoFatura": "30/03/2027", "origem": "App"}
+            q = abre_com(dados_app(cartoes=c30, fixos=[], lancamentos=[l, {**l, "id": 2, "parcela": 2, "vencimentoFatura": "30/04/2027"}]), "26/01/2027")
+            igual([x["vencimentoFatura"] for x in AD(q)["lancamentos"]], ["28/02/2027", "30/03/2027"], "gravadas antes da correção")
+            lancar(q, "90", "0", "Cadeira", 3); igual([x["vencimentoFatura"] for x in AD(q)["lancamentos"][2:]], ["28/02/2027", "30/03/2027", "30/04/2027"]); q.context.close()
+            d = dados_app(so="Aluguel"); d["fixos"][0]["diaCobranca"] = 31
+            q = abre_com(d, "30/11/2026"); assert "vence hoje" in q.inner_text("#ew-contas"), "conta do dia 31 não apareceu em novembro"; q.context.close()
+        _()
+        @teste("app: editar um item não apaga a implantação do cartão; renomear conta fixa ou cartão mantém pagamentos e assinaturas ligados")
+        def _():
+            d = dados_app(); d["cartoes"].append({"nome": "Inter", "fechamento": 20, "fechamentoFevereiro": 20, "vencimento": 28, "cor": 1, "ultimaFatura": 300, "implantadoEm": "05/10/2026", "implantVenc": "28/09/2026"}); d["fixos"][1]["cartao"] = "Inter"
+            q = abre_com(d, "15/10/2026"); q.tap('[data-ewconf="0"]'); q.wait_for_timeout(150); antes = q.evaluate("() => EW.R.atual.performance"); saldo = SALDO(q)
+            edita(q, "diario", "diario", "0"); c = AD(q)["cartoes"][1]; igual((c.get("implantadoEm"), c.get("implantVenc")), ("05/10/2026", "28/09/2026"))
+            edita(q, "fixos", "fixos.0.desc", "Moradia"); igual(q.locator("#ew-contas").count(), 0, "conta paga voltou como pendente"); igual(q.evaluate("() => EW.R.atual.performance"), antes); igual(SALDO(q), saldo)
+            igual([(f["descricao"], f["inicio"]) for f in AD(q)["fixos"]][0], ("Moradia", "01/10/2026"))
+            edita(q, "cartoes", "cartoes.1.nome", "Banco Inter"); igual([f["cartao"] for f in AD(q)["fixos"] if f["categoria"] == "Cartão"], ["Banco Inter"])
+            igual(q.evaluate("() => EW.R.S.fixos.filter(f => f.cat === 'cartao').map(f => [f.cartaoN, f.cartaoOk])"), [["banco inter", True]]); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: aberto de um dia para o outro, 'hoje' vira ao voltar para a tela; lançamento em andamento sai com a data nova e o que foi digitado")
+        def _():
+            q = abre_com(dados_app(), "09/10/2026"); q.tap("#ew-add"); q.wait_for_timeout(150); q.fill("#ew-v", "1250"); q.fill("#ew-d", "Café")
+            q.evaluate("() => { localStorage.setItem('eyeswide.hoje', '10/10/2026'); document.dispatchEvent(new Event('visibilitychange')); }"); q.wait_for_timeout(200)
+            igual(q.input_value("#ew-v"), "12,50"); q.tap('#ew-folha [data-ew="salvar"]'); q.wait_for_timeout(200)
+            l = AD(q)["lancamentos"][-1]; igual((l["descricao"], l["data"]), ("Café", "10/10/2026")); igual(SALDO(q), 5000 - 100 - 12.5, "a fatura que venceu na virada também saiu")
+            assert "vence hoje" in q.inner_text("#ew-contas"); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: dados danificados não abrem como primeira vez: avisa, guarda cópia, não grava por cima; restaura backup ou começa do zero")
+        def _():
+            ruim = '{"meta":{},"lancam'; q = abre_com(None, "15/10/2026", ruim); assert q.is_visible("#ew-dan"); igual(q.locator("#ew-ob").count(), 0)
+            igual(q.evaluate("() => [localStorage.getItem('eyeswide.dados.v1'), localStorage.getItem('eyeswide.dados.danificado')]"), [ruim, ruim]); q.screenshot(path=str(SAIDA / "app_dados_danificados.png"))
+            with q.expect_download() as dl: q.tap('[data-ewdan="copia"]')
+            arq = SAIDA / "danificado.txt"; dl.value.save_as(str(arq)); igual(arq.read_text(encoding="utf-8"), ruim)
+            bk = SAIDA / "backup_ok.json"; bk.write_text(json.dumps({"app": "EYES WIDE", "versao": 1, "dados": dados_app()}), encoding="utf-8"); q.on("dialog", lambda dg: dg.accept())
+            with q.expect_file_chooser() as fc: q.tap('[data-ewdan="restaura"]')
+            fc.value.set_files(str(bk)); q.wait_for_timeout(300); igual(q.locator("#ew-dan").count(), 0); q.reload(); q.wait_for_timeout(400)
+            igual(q.locator("#ew-dan, #ew-ob").count(), 0); igual(len(AD(q)["fixos"]), 2); q.context.close()
+            q = abre_com(None, "21/10/2026", ruim); q.on("dialog", lambda dg: dg.accept()); q.tap('[data-ewdan="zero"]'); q.wait_for_timeout(200); onboarding(q)
+            q.reload(); q.wait_for_timeout(400); igual(q.locator("#ew-dan, #ew-ob").count(), 0); igual(q.evaluate("() => localStorage.getItem('eyeswide.dados.danificado')"), ruim); q.context.close()
+        _()
         nav.close()
 
     ok = sum(1 for r in RES if r[0]); falhas = [r for r in RES if not r[0]]

@@ -3,7 +3,7 @@
    então o motor de cálculo e todas as telas funcionam sem nenhuma mudança. */
 (function () {
 "use strict";
-const K = "eyeswide.dados.v1", KP = "eyeswide.prefs.v1";
+const K = "eyeswide.dados.v1", KP = "eyeswide.prefs.v1", KD = "eyeswide.dados.danificado";
 const $ = id => document.getElementById(id), esc = EW.esc, fmt = EW.fmt;
 /* valor digitado: "1.500" = mil e quinhentos; "1.500,50" e "1500,5" também funcionam */
 const num = v => {
@@ -32,12 +32,12 @@ let P = {}; try { P = JSON.parse(localStorage.getItem(KP)) || {}; } catch (e) { 
 const NAT = window.EWAndroid || window.EWNativo || null;
 const espelho = (k, v) => { try { if (NAT && NAT.espelho) NAT.espelho(k, v); } catch (e) {} };
 const salvaP = () => { try { const t = JSON.stringify(P); localStorage.setItem(KP, t); espelho(KP, t); } catch (e) {} };
-function grava() {
-  D.meta.atualizadoEm = new Date().toISOString();   /* última vez que algo foi lançado/alterado no app (vai para o cabeçalho) */
-  const c = JSON.parse(JSON.stringify(D)); delete c.meta.dataReferencia; delete c.meta.geradoEm;
+function grava(sozinho) {
+  if (!sozinho) D.meta.atualizadoEm = new Date().toISOString();   /* última vez que algo foi lançado/alterado no app (vai para o cabeçalho) */
+  const c = JSON.parse(JSON.stringify(D)); delete c.meta.dataReferencia; delete c.meta.geradoEm; delete c.meta.danificado;
   try { const t = JSON.stringify(c); localStorage.setItem(K, t); espelho(K, t); return true; } catch (e) { toast("Não foi possível salvar neste aparelho."); return false; }
 }
-function aplica() { grava(); const y = scrollY; EW.render(D); scrollTo(0, y); }
+function aplica() { sincroniza(); grava(); const y = scrollY; EW.render(D); scrollTo(0, y); }
 /* nunca repete um número já usado como marca de saldo informado (ateId), mesmo se o último lançamento for apagado */
 const maxId = (Dx = D) => Dx.lancamentos.reduce((m, l) => Math.max(m, +l.id || 0), 0);
 const novoId = (Dx = D) => (Dx.conciliacoes || []).reduce((m, c) => Math.max(m, +c.ateId || 0), maxId(Dx)) + 1;
@@ -56,6 +56,67 @@ function toast(msg, desfazer) {
 /* ---------- cartões: regra de fechamento/vencimento do motor ---------- */
 const regra = c => ({ fech: dia(c.fechamento), fechFev: Math.min(28, dia(c.fechamentoFevereiro) || dia(c.fechamento)), venc: dia(c.vencimento) });
 function vencParcela(compra, c, i) { const r = regra(c), v1 = T.vencimentoDe(compra, r); return noMes(v1.getFullYear(), v1.getMonth() + i, r.venc); }
+
+/* ---------- o que o app acerta sozinho (na abertura, na virada do dia e a cada alteração) ---------- */
+const ORIG_FIXO_CARTAO = "Fixo cartão";
+/* cada conta fixa tem um id: o pagamento continua ligado a ela mesmo se mudar de nome */
+function idsFixos() {
+  const nums = (D.fixos || []).map(f => f.id).concat(D.lancamentos.map(l => l.fixoId), (D.contasDispensadas || []).map(x => x.split("|")[0]));
+  let n = nums.reduce((m, x) => Math.max(m, +String(x || "").slice(1) || 0), 0), mudou = false;
+  (D.fixos || []).forEach(f => { if (!f.id) { f.id = "f" + (++n); mudou = true; } });
+  return mudou;
+}
+/* fixo de cartão (assinatura) vira lançamento quando a fatura vence: é aí que o dinheiro sai da conta.
+   `lancadoAte` guarda o último mês já lançado, para um lançamento apagado pela pessoa não voltar. */
+function lancaFixosCartao() {
+  const h = hoje(), ini = T.parseData(D.config.inicioApp); let mudou = false;
+  if (!D.cartoes.length) return false;
+  (D.fixos || []).filter(f => norm(f.categoria) === "cartao").forEach(f => {
+    const c = D.cartoes.find(x => norm(x.nome) === norm(f.cartao)) || D.cartoes[0], fi = T.parseData(f.inicio), fim = T.parseData(f.fim);
+    let k = f.lancadoAte ? T.addM(f.lancadoAte, 1) : T.mk(fi && fi > ini ? fi : ini);
+    const pagos = new Set(); T.vinculoIds(D).forEach(([id, fid]) => { if (fid === f.id) pagos.add(id); });
+    for (; ; k = T.addM(k, 1)) {
+      const [y, m] = k.split("-").map(Number), venc = noMes(y, m - 1, dia(c.vencimento));
+      if (venc > h) break;
+      f.lancadoAte = k; mudou = true;
+      if (venc < ini || norm(f.ativo) === "nao" || (fi && T.mk(fi) > k) || (fim && T.mk(fim) < k)) continue;
+      if (D.lancamentos.some(l => pagos.has(l.id) && T.mk(T.parseData(l.vencimentoFatura) || T.parseData(l.data)) === k)) continue;
+      const pago = norm(f.valorVariavel) === "sim" ? D.lancamentos.filter(l => l.fixoId === f.id || pagos.has(l.id)).sort((a, b) => b.id - a.id)[0] : null, v = num(pago ? pago.valor : f.valor);
+      if (!(v > 0)) continue;
+      D.lancamentos.push({ id: novoId(), fixoId: f.id, data: br(fechDe(c, venc)), descricao: f.descricao, valor: v, valorAssinado: v, sinal: "+", categoria: "Cartão", subcategoria: f.subcategoria || "", natureza: "Fixa",
+        cartao: c.nome, parcela: "", totalParcelas: "", vencimentoFatura: br(venc), origem: ORIG_FIXO_CARTAO, observacao: "fixo do cartão, lançado no vencimento da fatura", tags: "" });
+    }
+  });
+  return mudou;
+}
+/* uma vez só: compras gravadas quando um vencimento 29, 30 ou 31 pulava os meses curtos voltam para a fatura certa */
+function corrigeVencimentos() {
+  if (D.config.vencimentosOk) return false;
+  D.config.vencimentosOk = true;
+  D.cartoes.filter(c => dia(c.vencimento) > 28).forEach(c => D.lancamentos.forEach(l => {
+    if (norm(l.categoria) !== "cartao" || norm(l.cartao) !== norm(c.nome) || norm(l.origem) !== "app") return;
+    const d = T.parseData(l.data); if (!d) return;
+    const r = regra(c), v1 = T.vencimentoDe(d, r), i = Math.max(0, (+l.parcela || 1) - 1), pulou = new Date(v1.getFullYear(), v1.getMonth(), r.venc);
+    if (l.vencimentoFatura === br(noMes(pulou.getFullYear(), pulou.getMonth() + i, r.venc))) l.vencimentoFatura = br(noMes(v1.getFullYear(), v1.getMonth() + i, r.venc));
+  }));
+  return true;
+}
+function sincroniza() { if (!D.config || !D.config.inicioApp) return false; const a = idsFixos(), b = corrigeVencimentos(), c = lancaFixosCartao(); return a || b || c; }
+/* o app fica aberto de um dia para o outro: ao voltar para a tela (ou à meia-noite com ele aberto), "hoje" é conferido de novo */
+function viraDia() {
+  let h = br(new Date()); try { h = localStorage.getItem("eyeswide.hoje") || h; } catch (e) {}   /* a chave só existe nos testes */
+  if (h === D.meta.dataReferencia) return;
+  const antes = iso(hoje()); D.meta.dataReferencia = D.meta.geradoEm = h;
+  if (!D.config || !D.config.inicioApp) return;
+  if (sincroniza()) grava(true);
+  const y = scrollY; EW.render(D); scrollTo(0, y);
+  if (document.body.classList.contains("ew-folha-on") && F.editId == null) {   /* lançamento em andamento: "Hoje" passa a ser o novo dia; outra data fica como está */
+    if (!F.outra && F.data === antes) F.data = iso(hoje()); else F.outra = true;
+    redesenha();
+  }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") viraDia(); });
+addEventListener("pageshow", viraDia); addEventListener("focus", viraDia); setInterval(viraDia, 60000);
 
 /* ---------- gravar lançamentos ---------- */
 function lanca(o) {
@@ -297,34 +358,32 @@ document.addEventListener("keydown", ev => { if (ev.key !== "Escape") return;
   if (catAberta()) fechaCat(); else if ($("ew-folha") && $("ew-folha").classList.contains("on")) fechaFolha(); });
 
 /* ---------- contas fixas do dia: confirmar com um toque ---------- */
-function contasPendentes() {
-  const h = hoje(), y = h.getFullYear(), m = h.getMonth(), k = T.mk(h);
-  const vinc = new Map(T.vinculoFixos(D).map(([id, d]) => [String(id), d]));
-  const doMes = D.lancamentos.filter(l => { const d = T.parseData(l.data); return d && T.mk(d) === k; });
-  return (D.fixos || []).filter(f => {
-    const c = norm(f.categoria), di = dia(f.diaCobranca);
-    if (!["entrada", "saida"].includes(c) || !di || di > h.getDate() || norm(f.ativo) === "nao") return false;
-    const ini = T.parseData(f.inicio), fim = T.parseData(f.fim);
-    if ((ini && T.mk(ini) > k) || (fim && T.mk(fim) < k)) return false;
-    return !doMes.some(l => vinc.get(String(l.id)) === f.descricao);
-  }).map(f => ({ f, quando: noMes(y, m, dia(f.diaCobranca)) }));
-}
+/* quais estão pendentes é conta do motor (inclui as de meses anteriores que ninguém confirmou) */
+const contasPendentes = () => T.contasPendentesDe(D).map(p => ({ f: D.fixos[p.f.i], quando: p.venc, k: p.k, anterior: p.anterior }));
+const MAX_CONTAS = 6;
 function contasHtml() {
   const ps = contasPendentes(); if (!ps.length) return "";
-  const h = hoje();
-  return `<div class="card" id="ew-contas"><h3>Contas para confirmar</h3>${ps.map(({ f, quando }, i) => {
-    const ent = norm(f.categoria) === "entrada", hj = quando.getDate() === h.getDate();
-    return `<div class="ew-conta"><span class="t">${esc(f.descricao)}<small>${ent ? (hj ? "cai hoje" : "caiu dia " + quando.getDate()) : (hj ? "vence hoje" : "venceu dia " + quando.getDate())}${norm(f.valorVariavel) === "sim" ? " · valor varia: confira" : ""}</small></span>
+  const h = hoje(), resto = ps.length - MAX_CONTAS;
+  return `<div class="card" id="ew-contas"><h3>Contas para confirmar</h3>${ps.slice(0, MAX_CONTAS).map(({ f, quando, anterior }, i) => {
+    const ent = norm(f.categoria) === "entrada", hj = +quando === +new Date(h.getFullYear(), h.getMonth(), h.getDate()), em = anterior ? "em " + br(quando).slice(0, 5) : "dia " + quando.getDate();
+    return `<div class="ew-conta"><span class="t">${esc(f.descricao)}<small>${ent ? (hj ? "cai hoje" : "caiu " + em) : (hj ? "vence hoje" : "venceu " + em)}${norm(f.valorVariavel) === "sim" ? " · valor varia: confira" : ""}</small>
+      ${anterior ? `<button type="button" class="ew-disp" data-ewdisp="${i}" aria-label="Dispensar ${esc(f.descricao)} de ${br(quando).slice(3)}">Dispensar</button>` : ""}</span>
       <input ${CENT} aria-label="Valor de ${esc(f.descricao)}" data-ewc="${i}" value="${esc(fmtIn(num(f.valor)))}">
-      <button type="button" data-ewconf="${i}">${ent ? "Recebi ✓" : "Pago ✓"}</button></div>`; }).join("")}</div>`;
+      <button type="button" data-ewconf="${i}">${ent ? "Recebi ✓" : "Pago ✓"}</button></div>`; }).join("")}
+    ${resto > 0 ? `<p class="ew-nota">E mais ${resto}: ${resto === 1 ? "aparece" : "aparecem"} conforme você confirma.</p>` : ""}</div>`;
 }
 document.addEventListener("click", ev => {
+  /* dispensar: a conta de um mês anterior não aconteceu (ou já está no saldo); sai da lista e da projeção */
+  const x = ev.target.closest("[data-ewdisp]");
+  if (x) { const p = contasPendentes()[+x.dataset.ewdisp]; if (!p) return; const c = p.f.id + "|" + p.k;
+    D.contasDispensadas = (D.contasDispensadas || []).concat(c); aplica();
+    toast(p.f.descricao + " dispensada.", () => { D.contasDispensadas = D.contasDispensadas.filter(y => y !== c); aplica(); }); return; }
   const b = ev.target.closest("[data-ewconf]"); if (!b) return;
   const i = +b.dataset.ewconf, p = contasPendentes()[i]; if (!p) return;
   const inp = document.querySelector(`[data-ewc="${i}"]`), v = num(inp ? inp.value : p.f.valor);
   if (!(v > 0)) { toast("Digite o valor."); return; }
-  const h = hoje(), quando = p.quando > h ? h : p.quando, id = novoId();
-  D.lancamentos.push({ id, data: br(quando), descricao: p.f.descricao, valor: v, valorAssinado: v, sinal: "+", categoria: p.f.categoria, subcategoria: p.f.subcategoria || "", natureza: "Fixa",
+  const id = novoId();
+  D.lancamentos.push({ id, fixoId: p.f.id, data: br(p.quando), descricao: p.f.descricao, valor: v, valorAssinado: v, sinal: "+", categoria: p.f.categoria, subcategoria: p.f.subcategoria || "", natureza: "Fixa",
     cartao: "", parcela: "", totalParcelas: "", vencimentoFatura: "", origem: "Fixo", observacao: "", tags: "" });
   aplica(); toast(p.f.descricao + " · " + fmt(v), () => { tiraIds([id]); aplica(); });
 });
@@ -448,7 +507,7 @@ document.addEventListener("click", ev => {
 /* ---------- "Colocar em dia" ----------
    Dias em falta: do dia seguinte ao último lançamento de verdade (onboarding, implantação e ajuste não contam; sem nenhum, desde o início do app)
    até ontem. Esses dias entram na média do dia a dia como zero. Linha que ninguém tocou é ignorada; zero digitado vira "Dia sem gasto". */
-const ORIG_NAO = ["onboarding", "implantacao", "ajuste"];
+const ORIG_NAO = ["onboarding", "implantacao", "ajuste", norm(ORIG_FIXO_CARTAO)];
 const pad2 = n => String(n).padStart(2, "0"), SEM3 = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 function diasEmFalta() {
   const h = hoje(), ini = T.parseData((D.config || {}).inicioApp || ""); if (!ini) return [];
@@ -655,10 +714,12 @@ function backup() {
   const texto = JSON.stringify({ app: "EYES WIDE", versao: 1, salvoEm: new Date().toISOString(), dados: c }, null, 1), nome = "eyes-wide-backup-" + iso(new Date()) + ".json";
   /* no app Android: o sistema pergunta onde salvar (Downloads, Drive…); o aviso só sai se salvou de verdade */
   if (NAT) { NAT.salvarBackup(nome, texto); return; }
-  const blob = new Blob([texto], { type: "application/json" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "eyes-wide-backup-" + iso(new Date()) + ".json";
-  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  baixa(nome, texto, "application/json");
   P.ultimoBackup = new Date().toISOString(); salvaP(); toast("Backup salvo nos seus downloads.");
+}
+function baixa(nome, texto, tipo) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([texto], { type: tipo })); a.download = nome;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function restaurar() {
   const i = document.createElement("input"); i.type = "file"; i.accept = "application/json,.json";
@@ -666,16 +727,30 @@ function restaurar() {
     r.onload = () => { try { const j = JSON.parse(r.result), d = j.dados || j;
         if (!d || !Array.isArray(d.lancamentos) || !d.config) throw new Error("arquivo inválido");
         if (!confirm("Restaurar este backup? Os dados atuais deste aparelho serão substituídos.")) return;
-        d.meta = Object.assign({}, d.meta, { dataReferencia: D.meta.dataReferencia, geradoEm: D.meta.geradoEm }); D = d; aplica(); toast("Backup restaurado.");
+        d.meta = Object.assign({}, d.meta, { dataReferencia: D.meta.dataReferencia, geradoEm: D.meta.geradoEm }); D = d; aplica(); fechaTela("ew-dan"); toast("Backup restaurado.");
       } catch (e) { toast("Esse arquivo não é um backup do EYES WIDE."); } };
     r.readAsText(f); };
   i.click();
 }
 function zerar() {
   if (!confirm("Apagar todos os dados deste aparelho? Isso não pode ser desfeito. Faça um backup antes, se quiser guardar.")) return;
-  try { localStorage.removeItem(K); localStorage.removeItem(KP); } catch (e) {}
+  try { localStorage.removeItem(K); localStorage.removeItem(KP); localStorage.removeItem(KD); } catch (e) {}
   espelho(K, null); espelho(KP, null);
   if (NAT) setTimeout(() => location.reload(), 300); else location.reload();   // no app, dá tempo do aparelho limpar a cópia
+}
+
+/* ---------- dados que não puderam ser lidos ----------
+   A abertura guardou uma cópia do texto (KD). Nada é apagado nem gravado por cima sem a pessoa escolher. */
+function telaDanificado() {
+  const s = tela("ew-dan", `<h1 class="ew-tela-h">Não consegui ler seus dados</h1>
+    <p class="ew-tela-p">O arquivo deste aparelho está danificado. Guardei uma cópia dele e nada foi apagado. Se você tem um backup, restaure agora.</p>
+    <div class="ew-dan-b"><button type="button" class="ew-salvar" data-ewdan="restaura">Restaurar backup</button>
+      <button type="button" class="ob-voltar" data-ewdan="copia">Salvar a cópia danificada</button>
+      <button type="button" class="ew-perigo" data-ewdan="zero">Começar do zero</button></div>`);
+  s.addEventListener("click", ev => { const b = ev.target.closest("[data-ewdan]"); if (!b) return; const a = b.dataset.ewdan;
+    if (a === "restaura") restaurar();
+    else if (a === "copia") { const nome = "eyes-wide-danificado-" + iso(new Date()) + ".txt", texto = localStorage.getItem(KD) || ""; if (NAT) NAT.salvarBackup(nome, texto); else baixa(nome, texto, "text/plain"); }
+    else if (confirm("Começar do zero? A cópia danificada continua guardada neste aparelho.")) { fechaTela("ew-dan"); abreOnboarding(false); } });
 }
 
 /* ---------- onboarding ---------- */
@@ -717,9 +792,9 @@ function renderEditar() {
 function preencheOB() {
   const fx = D.fixos || [], cfg = D.config || {};
   const ent = fx.filter(f => norm(f.categoria) === "entrada" && norm(f.natureza) === "fixa" && norm(f.ativo) !== "nao");
-  OB.rendas = ent.length ? ent.map(f => ({ desc: f.descricao, valor: fmtIn(f.valor), dia: vm(f.diaCobranca), orig: f.descricao })) : [{ desc: "Salário", valor: "", dia: "" }];
+  OB.rendas = ent.length ? ent.map(f => ({ desc: f.descricao, valor: fmtIn(f.valor), dia: vm(f.diaCobranca), id: f.id })) : [{ desc: "Salário", valor: "", dia: "" }];
   OB.fixos = fx.filter(f => norm(f.categoria) === "saida" && norm(f.ativo) !== "nao").map(f => { const fm = T.parseData(f.fim);
-    return { desc: f.descricao, valor: fmtIn(f.valor), dia: vm(f.diaCobranca), varia: norm(f.valorVariavel) === "sim", fim: fm ? iso(fm).slice(0, 7) : "", cat: f.subcategoria || "", orig: f.descricao }; });
+    return { desc: f.descricao, valor: fmtIn(f.valor), dia: vm(f.diaCobranca), varia: norm(f.valorVariavel) === "sim", fim: fm ? iso(fm).slice(0, 7) : "", cat: f.subcategoria || "", id: f.id }; });
   let sh = null; try { sh = T.simular(D, [], { meses: 1 }).saldoHoje; } catch (e) {}
   if (sh != null) sh = Math.round(sh * 100) / 100; OB.saldoAntes = sh; OB.saldo = sh != null ? fmtIn(Math.abs(sh)) : ""; OB.negativo = sh != null && sh < 0;
   OB.diario = cfg.diarioMensal ? fmtIn(cfg.diarioMensal) : "";
@@ -844,14 +919,16 @@ const ultimaFaturaTxt = c => { const v = dia(c.venc); if (!v) return ""; const a
   return (ant < hoje() ? "venceu em " : "vence em ") + br(ant); };
 function conclui() {
   const h = hoje(), y = h.getFullYear(), m = h.getMonth(), ini1 = br(new Date(y, m, 1));
-  const antigos = new Map((D.fixos || []).map(f => [f.descricao, f]));
+  const antigos = new Map((D.fixos || []).filter(f => f.id).map(f => [f.id, f]));
   const fimDe = (mes, d) => { if (!mes || !/^\d{4}-\d{2}$/.test(mes)) return ""; const [fy, fm] = mes.split("-").map(Number); return br(noMes(fy, fm - 1, d || 1)); };
-  const fixo = (desc, valor, d, cat, varia, fimMes, sub) => { const a = antigos.get(desc); return { descricao: desc, valor, valorVariavel: varia ? "Sim" : "Não", tolerancia: varia ? 10 : 0,
+  const fixo = (id, desc, valor, d, cat, varia, fimMes, sub) => { const a = OB.editando && id ? antigos.get(id) : null; return { ...(a ? { id: a.id } : {}), descricao: desc, valor, valorVariavel: varia ? "Sim" : "Não", tolerancia: varia ? 10 : 0,
     categoria: cat, subcategoria: sub || "", natureza: "Fixa", diaCobranca: d, cartao: "", inicio: a && a.inicio ? a.inicio : ini1, fim: fimDe(fimMes, d), ativo: "Sim" }; };
-  const rendas = OB.rendas.filter(r => num(r.valor) > 0).map(r => fixo(String(r.desc).trim() || "Renda", num(r.valor), dia(r.dia), "Entrada", false));
-  const contas = OB.fixos.filter(f => num(f.valor) > 0).map(f => fixo(String(f.desc).trim(), num(f.valor), dia(f.dia), "Saída", !!f.varia, f.fim, f.cat));
+  const rendas = OB.rendas.filter(r => num(r.valor) > 0).map(r => fixo(r.id, String(r.desc).trim() || "Renda", num(r.valor), dia(r.dia), "Entrada", false));
+  const contas = OB.fixos.filter(f => num(f.valor) > 0).map(f => fixo(f.id, String(f.desc).trim(), num(f.valor), dia(f.dia), "Saída", !!f.varia, f.fim, f.cat));
   const cartoes = (OB.temCartao ? OB.cartoes : []).map(c => { const v = dia(c.venc), fe = dia(c.fech) || fechSugerido(v);
-    return { nome: String(c.nome).trim(), fechamento: fe, fechamentoFevereiro: Math.min(28, fe), vencimento: v, cor: c.cor, ultimaFatura: num(c.ultima) }; });
+    /* na edição, o que a tela não mostra (implantação da fatura, por exemplo) continua como estava */
+    const ant = OB.editando && c.orig ? D.cartoes.find(x => norm(x.nome) === norm(c.orig)) : null;
+    return { ...ant, nome: String(c.nome).trim(), fechamento: fe, fechamentoFevereiro: Math.min(28, fe), vencimento: v, cor: c.cor, ultimaFatura: num(c.ultima) }; });
   const rt = rendas.reduce((a, r) => a + r.valor, 0), mv = num(OB.meta);
   const metaPct = OB.guardar ? (OB.metaModo === "%" ? mv : (rt ? mv / rt * 100 : 0)) : 0;
   const cfg = Object.assign({}, D.config, { diarioMensal: num(OB.diario), metaEconomia: OB.guardar && metaPct > 0 ? +metaPct.toFixed(2) : "", semMeta: !OB.guardar });
@@ -877,7 +954,11 @@ function conclui() {
     D.conciliacoes[0].ateId = maxId();   /* o saldo informado já considera tudo acima; o que for lançado depois entra na conta */
   } else {
     /* edição: renomear cartão leva os lançamentos junto; saldo diferente vira uma conferência de saldo de hoje */
-    OB.cartoes.forEach((c, i) => { if (c.orig && cartoes[i] && norm(c.orig) !== norm(cartoes[i].nome)) D.lancamentos.forEach(l => { if (norm(l.cartao) === norm(c.orig)) l.cartao = cartoes[i].nome; }); });
+    const nomeNovo = new Map(); OB.cartoes.forEach((c, i) => { if (c.orig && cartoes[i] && norm(c.orig) !== norm(cartoes[i].nome)) nomeNovo.set(norm(c.orig), cartoes[i].nome); });
+    D.lancamentos.concat(D.fixos || []).forEach(x => { const n = x.cartao && nomeNovo.get(norm(x.cartao)); if (n) x.cartao = n; });
+    /* renomear conta fixa: os pagamentos dela guardam o id e continuam ligados (o nome antigo fica no histórico) */
+    const trocou = new Set(rendas.concat(contas).filter(f => f.id && antigos.get(f.id).descricao !== f.descricao).map(f => f.id));
+    if (trocou.size) { const de = new Map(T.vinculoIds(D)); D.lancamentos.forEach(l => { if (trocou.has(de.get(l.id))) l.fixoId = de.get(l.id); }); }
     const novosFixos = rendas.concat(contas), antigosDesc = new Set(novosFixos.map(f => f.descricao));
     D.fixos = novosFixos.concat((D.fixos || []).filter(f => !antigosDesc.has(f.descricao) && !["entrada", "saida"].includes(norm(f.categoria))));
     D.cartoes = cartoes; D.config = cfg;
@@ -927,7 +1008,7 @@ function fechDe(c, venc) { const r = regra(c), mesmo = r.venc > (venc.getMonth()
   const m = mesmo ? venc.getMonth() : venc.getMonth() - 1, y = venc.getFullYear(), fm = new Date(y, m, 1);
   return noMes(fm.getFullYear(), fm.getMonth(), fm.getMonth() === 1 ? r.fechFev : r.fech); }
 const jaLancados = (c, venc) => D.lancamentos.filter(l => norm(l.categoria) === "cartao" && norm(l.cartao) === norm(c.nome) && l.vencimentoFatura === br(venc)
-  && !["onboarding", "implantacao"].includes(norm(l.origem)));
+  && !["onboarding", "implantacao", norm(ORIG_FIXO_CARTAO)].includes(norm(l.origem)));
 const somaV = (arr, f) => Math.round(arr.reduce((a, x) => a + (f(x) || 0), 0) * 100) / 100;
 function impNumeros() {
   const c = D.cartoes[IMP.ci], venc = ultimoVenc(c), ja = jaLancados(c, venc);
@@ -984,7 +1065,7 @@ function novoPrev(n) { const y = +n.y, k = +(n.k || 0), v = num(n.valor); if (!(
 function impAplica(Dx, derivado) {
   const c = Dx.cartoes[IMP.ci], nome = norm(c.nome), venc = ultimoVenc(c), vb = br(venc), va = vencAberta(c), dt = br(fechDe(c, venc)), h = hoje(), r = regra(c);
   /* refazer: sai a implantação anterior deste cartão; sai o lançamento único da fatura feito no onboarding */
-  Dx.lancamentos = Dx.lancamentos.filter(l => !(norm(l.categoria) === "cartao" && norm(l.cartao) === nome && (norm(l.origem) === "implantacao" || (norm(l.origem) === "onboarding" && l.vencimentoFatura === vb))));
+  Dx.lancamentos = Dx.lancamentos.filter(l => !(norm(l.categoria) === "cartao" && norm(l.cartao) === nome && (norm(l.origem) === "implantacao" || (["onboarding", norm(ORIG_FIXO_CARTAO)].includes(norm(l.origem)) && l.vencimentoFatura === vb))));
   const fimDe = mes => { if (!mes || !/^\d{4}-\d{2}$/.test(mes)) return ""; const [fy, fm] = mes.split("-").map(Number); return br(noMes(fy, fm - 1, r.venc)); };
   const ini = d => br(new Date(d.getFullYear(), d.getMonth(), 1)), novos = IMP.novoTem ? IMP.novos : [];
   const fixo = (f, inicio, aberta) => Object.assign({ descricao: String(f.desc).trim(), valor: num(f.valor), valorVariavel: f.varia ? "Sim" : "Não", tolerancia: f.varia ? 10 : 0, categoria: "Cartão", subcategoria: "",
@@ -1247,9 +1328,10 @@ function sobreApp() {
 window.EW_APP = {
   /* preferências que o painel guarda sozinho (ex.: estimativas) também vão para a cópia do iPhone */
   prefMudou(k, v) { espelho(k, v); },
-  backupFeito() { P.ultimoBackup = new Date().toISOString(); salvaP(); EW.render(D); toast("Backup salvo."); },
+  backupFeito() { if ($("ew-dan")) { toast("Cópia salva."); return; } P.ultimoBackup = new Date().toISOString(); salvaP(); EW.render(D); toast("Backup salvo."); },
   /* botão "voltar" do Android: fecha o que estiver aberto, volta um nível; false = sair do app */
   voltar() {
+    if ($("ew-dan")) return false;
     if (catAberta()) { fechaCat(); return true; }
     if ($("ew-cd")) { fechaTela("ew-cd"); CD = null; return true; }
     if ($("ew-entenda")) { fechaEntenda(); return true; }
@@ -1321,9 +1403,10 @@ document.addEventListener("click", ev => {
   else if (a === "colocar") abreColocar();
 });
 botaoMais();
+if (sincroniza()) grava(true);
 EW_APP.depois();
 EW.render(D);
-if (!D.config || !D.config.inicioApp) abreOnboarding(false);
+if (D.meta.danificado) telaDanificado(); else if (!D.config || !D.config.inicioApp) abreOnboarding(false);
 /* aberto como arquivo (duplo clique): o Chrome não garante guardar os dados entre aberturas; avisa sempre, sem bloquear */
 /* abertura do app (só no app instalado): o olho aparece no mesmo lugar do ícone da abertura do Android,
    pisca, e a marca e o slogan entram; some sozinha (toque também fecha) */

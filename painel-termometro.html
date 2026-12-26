@@ -2817,6 +2817,8 @@ const norm = s => String(s == null ? "" : s).normalize("NFD").replace(/[̀-ͯ]/g
 const sim = v => v === true || v === 1 || /^(s|sim|true|1|x)$/.test(norm(v));
 const mk = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2, "0");
 const addM = (k, n) => { const [y, m] = k.split("-").map(Number); return mk(new Date(y, m-1+n, 1)); };
+/* dia que não existe no mês (31 em abril, 30 em fevereiro) vira o último dia dele, sem pular para o mês seguinte */
+const noMes = (y, m, d) => new Date(y, m, Math.min(d, new Date(y, m + 1, 0).getDate()));
 const diasNoMes = k => { const [y, m] = k.split("-").map(Number); return new Date(y, m, 0).getDate(); };
 const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const soma = (arr, f) => r2(arr.reduce((a, x) => a + (f ? f(x) : x), 0));
@@ -2835,7 +2837,7 @@ function prepara(D){
     apelidos: String(c.apelidos || "").split(/[,;]/).map(norm).filter(Boolean), cor: c.cor, ultimaFatura: parseNum(c.ultimaFatura) || 0,
     implantado: parseData(c.implantVenc) }));   // modo app: vencimento da fatura detalhada na implantação guiada
   const fixos = (D.fixos || []).map((f, i) => ({
-    i, desc: f.descricao, n: norm(f.descricao), valor: parseNum(f.valor), variavel: sim(f.valorVariavel),
+    i, id: f.id, desc: f.descricao, n: norm(f.descricao), valor: parseNum(f.valor), variavel: sim(f.valorVariavel),
     tol: (function(v){ v = parseNum(String(f.tolerancia == null ? "" : f.tolerancia).replace("%", "")); return v > 0 && v < 1 ? v * 100 : v; })(), cat: norm(f.categoria), sub: f.subcategoria, nat: norm(f.natureza),
     dia: parseNum(f.diaCobranca), cartao: f.cartao || "", inicio: parseData(f.inicio), fim: parseData(f.fim),
     ativo: f.ativo === undefined || f.ativo === "" ? true : sim(f.ativo)
@@ -2845,7 +2847,7 @@ function prepara(D){
     const valor = parseNum(l.valor), sinal = String(l.sinal || "+").trim() === "-" ? -1 : 1;
     const va = (l.valorAssinado === undefined || l.valorAssinado === "" || l.valorAssinado === null) ? r2(valor * sinal) : parseNum(l.valorAssinado);
     return {
-      id: l.id, data, mes: data ? mk(data) : null, desc: l.descricao, n: norm(l.descricao), valor, sinal, va,
+      id: l.id, fixoId: l.fixoId, data, mes: data ? mk(data) : null, desc: l.descricao, n: norm(l.descricao), valor, sinal, va,
       cat: norm(l.categoria), sub: l.subcategoria, nat: norm(l.natureza), cartao: l.cartao || "",
       parcela: parseNum(l.parcela), totalParcelas: parseNum(l.totalParcelas), venc, mesVenc: venc ? mk(venc) : null,
       origem: norm(l.origem), obs: l.observacao || "", tags: String(l.tags || "").split(/[,;]/).map(s => s.trim()).filter(Boolean)
@@ -2868,7 +2870,7 @@ function prepara(D){
   lanc.forEach(l => { if (l.cat !== CAT.cartao) return;
     const c = cartoes.find(x => x.n === l.cartaoN) || cPadrao, v1 = vencimentoDe(l.data, c);
     const p = l.totalParcelas > 1 && l.parcela >= 1 ? l.parcela : 1;
-    l.vencRegra = new Date(v1.getFullYear(), v1.getMonth() + p - 1, c.venc);
+    l.vencRegra = noMes(v1.getFullYear(), v1.getMonth() + p - 1, c.venc);
     if (!l.venc) { l.venc = l.vencRegra; l.mesVenc = mk(l.venc); l.vencCalc = true; }
   });
   // meta de economia e faixa ideal: vêm da aba Configuracoes (se existir); padrão do método = 20% e 20–30%
@@ -2878,7 +2880,8 @@ function prepara(D){
   // modo app (sem planilha): data de início do uso e "sementes" informadas no onboarding, até o app aprender com os lançamentos
   const app = cfg.inicioApp ? parseData(cfg.inicioApp) : null, diarioSemente = (parseNum(cfg.diarioMensal) || 0) / 30;
   const semEstim = D.semEstimativas === true;   // chave global (Mais › Inclusão de estimativas): desligada = só fixo e lançado
-  return { meta, hoje, cartoes, fixos, lanc, conc, metaEcon, faixaMax, app, diarioSemente, semMeta, semEstim };
+  const dispensadas = new Set(D.contasDispensadas || []);   // modo app: contas de meses anteriores que a pessoa dispensou ("id do fixo|mês")
+  return { meta, hoje, cartoes, fixos, lanc, conc, dispensadas, metaEcon, faixaMax, app, diarioSemente, semMeta, semEstim };
 }
 
 /* ---------- regras do cartão ---------- */
@@ -2891,13 +2894,13 @@ function vencimentoDe(d, c){
   const cm = d.getDate() <= fechDoMes(c, d.getMonth()) ? 0 : 1;              // mês do fechamento (0 = este, 1 = próximo)
   const fm = new Date(d.getFullYear(), d.getMonth() + cm, 1).getMonth();
   const add = cm + (c.venc > fechDoMes(c, fm) ? 0 : 1);
-  return new Date(d.getFullYear(), d.getMonth() + add, c.venc);
+  return noMes(d.getFullYear(), d.getMonth() + add, c.venc);
 }
 function fechamentoDaFatura(mesVenc, c){ // data de fechamento da fatura que vence em mesVenc
   const [y, m] = mesVenc.split("-").map(Number);
-  if (c.venc > fechDoMes(c, m - 1)) return new Date(y, m - 1, fechDoMes(c, m - 1));
+  if (c.venc > fechDoMes(c, m - 1)) return noMes(y, m - 1, fechDoMes(c, m - 1));
   const k = addM(mesVenc, -1), [y2, m2] = k.split("-").map(Number);
-  return new Date(y2, m2 - 1, fechDoMes(c, m2 - 1));
+  return noMes(y2, m2 - 1, fechDoMes(c, m2 - 1));
 }
 
 /* ---------- fixos ---------- */
@@ -2908,6 +2911,7 @@ function fixoAtivoEm(f, k){
   return true;
 }
 /* Vínculo lançamento → fixo (cada lançamento pertence a no máximo UM fixo):
+   0) modo app: o lançamento guarda o id do fixo (continua ligado mesmo se a conta mudar de nome);
    1) a descrição do lançamento contém a do fixo; havendo mais de um, vale o nome mais longo;
    2) plano B pela primeira palavra ("Salário outubro" → "Salário base"), só se:
       - um único fixo da categoria começa com essa palavra,
@@ -2918,6 +2922,8 @@ function vincularFixos(fixos, lanc){
   const mes = l => l.cat === "cartao" ? l.mesVenc : l.mes;
   const ocupado = new Set();
   lanc.forEach(l => {
+    const porId = l.fixoId ? fixos.find(f => f.id === l.fixoId && f.cat === l.cat) : null;
+    if (porId) { l.fixo = porId; ocupado.add(porId.i + "|" + mes(l)); return; }
     const fs = fixos.filter(f => f.cat === l.cat && f.n && l.n.indexOf(f.n) >= 0).sort((a, b) => b.n.length - a.n.length);
     l.fixo = fs[0] || null;
     if (l.fixo) ocupado.add(l.fixo.i + "|" + mes(l));
@@ -2943,6 +2949,24 @@ function fixoDoLanc(S, l){ return l.fixo || null; }
 function ultimoPago(S, f){
   const pagos = S.lanc.filter(l => casaFixo(l, f) && l.data <= S.hoje && l.va > 0).sort((a, b) => b.data - a.data);
   return pagos.length ? pagos[0] : null;
+}
+
+/* modo app: contas e rendas fixas que já venceram e ninguém confirmou. As de meses anteriores continuam valendo até confirmar ou
+   dispensar, desde que tenham vencido do último saldo informado em diante (o que venceu antes já está dentro daquele saldo). */
+function contasPendentes(S){
+  if (!S.app) return [];
+  const kh = mk(S.hoje), anc = ancoraSaldo(S), out = [];
+  S.fixos.filter(f => (f.cat === CAT.entrada || f.cat === CAT.saida) && f.dia).forEach(f => {
+    const pagos = new Set(S.lanc.filter(l => casaFixo(l, f)).map(l => l.mes));
+    for (let k = anc ? mk(anc.data) : kh; k <= kh; k = addM(k, 1)) {
+      if (!fixoAtivoEm(f, k) || pagos.has(k)) continue;
+      const [y, m] = k.split("-").map(Number), venc = noMes(y, m - 1, f.dia);
+      if (venc > S.hoje || (k < kh && (venc < anc.data || S.dispensadas.has(f.id + "|" + k)))) continue;
+      const up = f.variavel ? ultimoPago(S, f) : null;
+      out.push({ f, k, venc, anterior: k < kh, valor: up ? up.va : f.valor });
+    }
+  });
+  return out.sort((a, b) => a.venc - b.venc);
 }
 
 /* ---------- números de um mês (seção 2) ---------- */
@@ -3054,10 +3078,12 @@ function mediaDiaria(S){
 
 /* ---------- faturas ---------- */
 function eAvulso(S, l){ return l.cat === CAT.cartao && !(l.totalParcelas > 1) && !fixoDoLanc(S, l); }
+const ORIG_FIXO_CARTAO = "fixo cartao";   // fixo de cartão que o próprio app lançou no vencimento da fatura
 function faturaDe(S, k){
   const ls = S.lanc.filter(l => l.cat === CAT.cartao && l.mesVenc === k);
   return { k, total: soma(ls, l => l.va), avulso: soma(ls.filter(l => eAvulso(S, l)), l => l.va),
-    parcelas: soma(ls.filter(l => l.totalParcelas > 1), l => l.va), fixos: soma(ls.filter(l => fixoDoLanc(S, l)), l => l.va), n: ls.length };
+    parcelas: soma(ls.filter(l => l.totalParcelas > 1), l => l.va), fixos: soma(ls.filter(l => fixoDoLanc(S, l)), l => l.va), n: ls.length,
+    soFixo: ls.length > 0 && ls.every(l => l.origem === ORIG_FIXO_CARTAO) };   // só fixos que o app lançou sozinho: não diz nada sobre as compras avulsas
 }
 function faturasVencidas(S){
   const ks = [...new Set(S.lanc.filter(l => l.cat === CAT.cartao && l.venc && l.venc <= S.hoje).map(l => l.mesVenc))].sort();
@@ -3066,13 +3092,13 @@ function faturasVencidas(S){
 /* uma fatura já vencida cujo período inteiro (do fechamento anterior em diante) aconteceu depois do início do uso do app */
 function faturaInteiraNoApp(S, c){
   if (c.implantado) return true;   // a última fatura foi detalhada na implantação guiada: já é uma fatura inteira
-  return faturasVencidas(S).some(f => { const fe = fechamentoDaFatura(f.k, c), ant = fechamentoDaFatura(addM(f.k, -1), c); return ant >= S.app && fe <= S.hoje; });
+  return faturasVencidas(S).some(f => { if (f.soFixo) return false; const fe = fechamentoDaFatura(f.k, c), ant = fechamentoDaFatura(addM(f.k, -1), c); return ant >= S.app && fe <= S.hoje; });
 }
 function mediaAvulso3(S){
   // modo app: só faturas cujo período inteiro aconteceu depois do início do uso (a primeira tem só parte das compras e puxaria a média para baixo)
   // a fatura detalhada na implantação guiada também vale (mesmo que ainda não tenha vencido)
   const c = S.app ? cartaoPrincipal(S) : null, ki = c && c.implantado ? mk(c.implantado) : null;
-  let fv = faturasVencidas(S).filter(f => !c || f.k === ki || fechamentoDaFatura(addM(f.k, -1), c) >= S.app);
+  let fv = faturasVencidas(S).filter(f => !f.soFixo).filter(f => !c || f.k === ki || fechamentoDaFatura(addM(f.k, -1), c) >= S.app);
   if (ki && !fv.some(f => f.k === ki)) { const fi = faturaDe(S, ki); if (fi.n) fv = fv.concat([fi]).sort((a, b) => a.k.localeCompare(b.k)); }
   fv = fv.slice(-3);
   const ls = S.lanc.filter(l => eAvulso(S, l) && fv.some(f => f.k === l.mesVenc));
@@ -3098,7 +3124,7 @@ function faturaAtual(S){
   });
   const parc = ls.filter(l => l.totalParcelas > 1).map(l => ({ desc: l.desc, valor: l.va, nota: "parcela " + l.parcela + "/" + l.totalParcelas, data: l.data }));
   const avul = ls.filter(l => eAvulso(S, l)).sort((a, b) => b.data - a.data);
-  const r = { k, venc: new Date(+k.slice(0,4), +k.slice(5)-1, c.venc), fechamento: fechamentoDaFatura(k, c), cartao: c,
+  const r = { k, venc: noMes(+k.slice(0,4), +k.slice(5)-1, c.venc), fechamento: fechamentoDaFatura(k, c), cartao: c,
     fixos: fixosItens, parcelas: parc, avulsos: avul,
     tFixos: soma(fixosItens, x => x.valor), tParc: soma(parc, x => x.valor), tAvul: soma(avul, l => l.va) };
   r.total = r2(r.tFixos + r.tParc + r.tAvul);
@@ -3264,7 +3290,7 @@ function ancoraSaldo(S){
 /* modo app: a âncora guarda o último lançamento registrado quando o saldo foi informado (ateId).
    No mesmo dia da âncora, o que foi registrado DEPOIS entra na conta; o que veio antes (e a reconstrução
    do onboarding/implantação) já está dentro do saldo informado. Sem ateId (planilha), o dia da âncora é fechado. */
-const RECONS = ["onboarding", "implantacao", "ajuste"];
+const RECONS = ["onboarding", "implantacao", "ajuste", ORIG_FIXO_CARTAO];
 const depoisDaAncora = (anc, l) => anc.ateId != null && (+l.id || 0) > anc.ateId && !RECONS.includes(l.origem);
 function saldoEm(S, anc, d){
   let s = anc.real;
@@ -3291,9 +3317,13 @@ function eventosMes(S, k){
   const kh = mk(S.hoje), nd = diasNoMes(k), ev = [];
   const push = (dia, valor, desc, tipo) => { if (valor) ev.push({ dia: Math.min(nd, Math.max(1, dia)), valor: valor, desc, tipo }); };
   if (k < kh) return ev;
+  /* modo app: conta de mês anterior sem confirmação ainda vai mexer no saldo (amanhã, como as atrasadas do mês) */
+  const atrasadas = (dia, ps) => ps.forEach(p => push(dia, p.f.cat === CAT.entrada ? p.valor : -p.valor, p.f.desc + " (atrasado)", p.f.variavel ? "aprox" : "certo"));
+  if (k === addM(kh, 1) && S.hoje.getDate() >= diasNoMes(kh)) atrasadas(1, contasPendentes(S));   // último dia do mês: amanhã já é o mês seguinte
   if (k === kh) {
     const hd = S.hoje.getDate(), amanha = Math.min(nd, hd + 1);
     if (hd >= nd) return ev;
+    atrasadas(amanha, contasPendentes(S).filter(p => p.anterior));
     S.fixos.filter(f => (f.cat === CAT.entrada || f.cat === CAT.saida) && fixoAtivoEm(f, k)).forEach(f => {
       if (S.lanc.some(l => casaFixo(l, f) && l.mes === k)) return;
       const up = f.variavel ? ultimoPago(S, f) : null, v = up ? up.va : f.valor;
@@ -3529,7 +3559,7 @@ function calcular(D){
     reservaInicial, ecoTotal, reservaAcumulada: r2(reservaInicial + ecoTotal), ultimasCompras, verif: verificacoes(S) };
 }
 
-return { diarioInfo: D => { const S = prepara(D); return S.app ? diarioApp(S) : null; }, previsaoDe: (D, k) => previsaoMes(prepara(D), k), mesItensDe: (D, k) => mesItens(prepara(D), k), soLancados, vinculoFixos: D => { const S = prepara(D); return S.lanc.map(l => [l.id, (fixoDoLanc(S, l) || {}).desc || null]); }, calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
+return { diarioInfo: D => { const S = prepara(D); return S.app ? diarioApp(S) : null; }, previsaoDe: (D, k) => previsaoMes(prepara(D), k), mesItensDe: (D, k) => mesItens(prepara(D), k), soLancados, contasPendentesDe: D => contasPendentes(prepara(D)), vinculoIds: D => prepara(D).lanc.filter(l => l.fixo).map(l => [l.id, l.fixo.id]), vinculoFixos: D => { const S = prepara(D); return S.lanc.map(l => [l.id, (fixoDoLanc(S, l) || {}).desc || null]); }, calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
 })();
 
 /* ============================================================
