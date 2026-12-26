@@ -91,3 +91,28 @@ Pedido do dono do projeto ("pode aplicar todas as pendentes"). Escolhas de imple
 - **"Pode gastar hoje"**: sobra do mês sem a estimativa do dia a dia, com a meta guardada, dividida pelos dias que faltam (contando hoje), menos o que já foi gasto hoje. Se o saldo da conta ficar mais apertado que isso até o fim do mês, vale o saldo. Sem nenhuma entrada no mês, a linha não aparece.
 - **Previsto contra realizado**: a sobra prevista na primeira abertura de cada mês fica em `previsoes` e não muda mais. O mês em que a versão nova for instalada começa a contar da instalação.
 - **Ocultar valores**: o olho no topo troca todo valor escrito por "R$ ••••" e fica como a pessoa deixou. Percentuais, barras e campos em edição continuam visíveis. É privacidade de tela, não senha: digital ou rosto vem na fase nativa.
+
+## Lembretes e digital ou rosto (26/12/2026)
+Fase nativa que estava prevista. Tudo começa desligado e fica em Mais › Neste celular (no navegador a seção não aparece). Escolhas de implementação:
+- **Lembretes:** contas e faturas na véspera às 9h (no próprio dia, se a véspera já passou), fatura fechando às 9h e "Colocar em dia" às 20h nos dias sem lançamento, no máximo uma semana seguida sem abrir o app. Conta ou fatura paga não avisa.
+- **Sem valores no texto**, porque ele aparece na tela bloqueada.
+- **Sem internet:** o app entrega a lista dos próximos avisos ao celular a cada mudança. No Android o alarme não é exato (evita uma permissão a mais) e pode atrasar alguns minutos.
+- **Digital, rosto ou senha do celular** ao abrir e depois de 1 minuto fora. Ligar e desligar também pedem. Trancado, a página fica escondida e a miniatura dos apps recentes não mostra os números. "Apagar todos os dados" não desliga a trava.
+- A trava protege a tela; os dados não são criptografados pelo app.
+
+## Importar extrato ou fatura (26/12/2026)
+- **OFX ou CSV, lido no próprio aparelho.** Nada é enviado. Fica em Mais › Seus dados. PDF e Excel ficam de fora.
+- **Nada entra sem conferir:** a lista aparece antes. Vêm desmarcados, com o motivo: o que já está no app, pagamento de fatura (já sai do saldo pelo cartão), o que parece investimento, o que é anterior ao início do uso e o que a implantação da fatura já contou.
+- **Repetido:** mesmo identificador do banco, ou mesmo valor com até 3 dias de diferença, na mesma conta ou fatura. Cada lançamento do app só casa com uma linha do arquivo.
+- **Conta fixa:** nome igual ou mesmo valor perto do dia de cobrança vira o pagamento dela.
+- **Fatura do cartão:** compra na fatura da data; crédito vira estorno; "3/10" cria também as parcelas que faltam. O sinal das compras é o da maioria do arquivo, porque cada banco usa um.
+
+## Várias contas (26/12/2026)
+- **Conta principal** é o saldo total menos as outras contas que entram nele. Faturas, contas fixas e previsão saem sempre dela. Quem não cria outra conta não vê diferença.
+- **Conta que entra no saldo** (carteira, outro banco): soma no saldo total e na previsão. Transferir entre elas não é gasto nem entrada.
+- **Conta separada** (vale-refeição, vale-alimentação): saldo próprio, fora do saldo, da sobra, da média e da previsão. O gasto dela aparece só em Gastos por categoria e nos limites.
+- **Corrigir o saldo** de uma conta grava a diferença (`ajustesConta`) e não uma conferência nova, para não sumir com contas pendentes. O saldo digitado em Editar é o da principal; a conferência guarda quanto havia em cada uma das outras.
+- **Remover** passa o saldo para a principal; a separada só deixa de aparecer. O histórico fica.
+
+## Motor separado da tela (26/12/2026)
+O cálculo saiu de `build/template2.html` e ficou em `build/motor.js`; o gerador junta os dois no mesmo HTML de antes (byte a byte igual no dia da separação). Ganha testes em menos de um segundo (`node testes/motor.js`).

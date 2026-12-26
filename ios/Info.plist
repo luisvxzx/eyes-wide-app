@@ -11,6 +11,8 @@
 		<key>UIImageRespectsSafeAreaInsets</key>
 		<false/>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Para abrir o EYES WIDE só com o seu rosto, se você ligar essa opção em Mais.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

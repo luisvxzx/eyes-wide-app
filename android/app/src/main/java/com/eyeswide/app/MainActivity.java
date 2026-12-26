@@ -3,18 +3,28 @@ package com.eyeswide.app;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.KeyguardManager;
+import android.app.NotificationManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.SystemClock;
 import android.util.AtomicFile;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsResult;
 import android.webkit.ValueCallback;
@@ -24,6 +34,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
@@ -45,12 +56,16 @@ import java.nio.charset.StandardCharsets;
  */
 public class MainActivity extends Activity {
     private static final String INICIO = "https://appassets.androidplatform.net/assets/index.html";
-    private static final int PEDE_ARQUIVO = 1, SALVA_BACKUP = 2;
+    private static final int PEDE_ARQUIVO = 1, SALVA_BACKUP = 2, PEDE_AVISOS = 3, CONFERE_PESSOA = 4;
+    private static final long FORA_SEM_TRANCAR = 60_000;   // sair rapidinho (copiar um valor, responder alguém) não pede de novo
 
     private WebView web;
     private FrameLayout moldura;   // a cor dela aparece atrás das barras do sistema
     private ValueCallback<Uri[]> escolhaPendente;
     private String backupPendente;
+    private Button cadeado;        // tela por cima do app enquanto trancado; null = destrancado
+    private Runnable aoConferir;   // o que fazer quando a digital, o rosto ou a senha conferir
+    private long saiuEm;
 
     @Override
     protected void onCreate(Bundle salvo) {
@@ -121,6 +136,8 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new Ponte(), "EWAndroid");
         web.loadUrl(INICIO);
+        protegePrevia();
+        if (travaLigada()) tranca();
 
         // Android 13+: com a API 36 o sistema não chama mais onBackPressed; o voltar chega por aqui
         if (Build.VERSION.SDK_INT >= 33)
@@ -151,8 +168,97 @@ public class MainActivity extends Activity {
         return pasta.isDirectory() || pasta.mkdirs() ? new File(pasta, chave) : null;
     }
 
+    // ---------- abrir com digital, rosto ou a senha do celular ----------
+    private SharedPreferences ajustes() { return getSharedPreferences("ajustes", MODE_PRIVATE); }
+    private boolean travaLigada() { return ajustes().getBoolean("trava", false); }
+    private boolean celularTemSenha() { return getSystemService(KeyguardManager.class).isDeviceSecure(); }
+
+    /** Com a trava ligada, a miniatura da lista de apps recentes não mostra os números. */
+    private void protegePrevia() {
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!travaLigada());
+        else if (travaLigada()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    private void tranca() {
+        if (cadeado != null || !celularTemSenha()) return;   // tirar a senha do celular já exige a senha: sem ela não há o que conferir
+        web.setVisibility(View.INVISIBLE);
+        cadeado = new Button(this);
+        cadeado.setText("EYES WIDE trancado\n\nToque para desbloquear");
+        cadeado.setAllCaps(false);
+        cadeado.setTextSize(17);
+        cadeado.setTextColor(Color.parseColor("#B8E62E"));
+        cadeado.setGravity(Gravity.CENTER);
+        cadeado.setBackgroundColor(Color.parseColor("#0C0D10"));
+        cadeado.setOnClickListener(v -> confere(this::destranca));
+        moldura.addView(cadeado, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        moldura.post(() -> confere(this::destranca));
+    }
+    private void destranca() {
+        if (cadeado == null) return;
+        moldura.removeView(cadeado);
+        cadeado = null;
+        web.setVisibility(View.VISIBLE);
+    }
+
+    @SuppressWarnings("deprecation")   // createConfirmDeviceCredentialIntent: só até o Android 10, onde o caminho novo não aceita a senha como alternativa
+    private void confere(Runnable certo) {
+        aoConferir = certo;
+        if (Build.VERSION.SDK_INT >= 30) {
+            new BiometricPrompt.Builder(this).setTitle("EYES WIDE").setSubtitle("Confirme que é você")
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
+                    .authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { conferiu(); }
+                    });
+            return;
+        }
+        Intent i = getSystemService(KeyguardManager.class).createConfirmDeviceCredentialIntent("EYES WIDE", "Confirme que é você");
+        if (i != null) startActivityForResult(i, CONFERE_PESSOA);
+    }
+    private void conferiu() { Runnable r = aoConferir; aoConferir = null; if (r != null) r.run(); }
+
+    @Override
+    protected void onStop() { super.onStop(); saiuEm = SystemClock.elapsedRealtime(); }
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (saiuEm > 0 && SystemClock.elapsedRealtime() - saiuEm > FORA_SEM_TRANCAR && travaLigada()) tranca();
+        saiuEm = 0;
+    }
+
+    // ---------- lembretes ----------
+    @Override
+    public void onRequestPermissionsResult(int pedido, String[] quais, int[] respostas) {
+        super.onRequestPermissionsResult(pedido, quais, respostas);
+        if (pedido == PEDE_AVISOS) respondeAvisos();
+    }
+    private void respondeAvisos() { avisaPagina("lembretesOk(" + getSystemService(NotificationManager.class).areNotificationsEnabled() + ")"); }
+    private void avisaPagina(String chamada) { web.evaluateJavascript("window.EW_APP && EW_APP." + chamada, null); }
+
     /** O que o HTML pode pedir ao Android. */
     public class Ponte {
+        /** Troca a lista de avisos: [{"quando": "2026-11-09T09:00", "titulo", "texto"}]. */
+        @JavascriptInterface
+        public void lembretes(String lista) { Lembretes.troca(getApplicationContext(), lista); }
+        @JavascriptInterface
+        public void pedeLembretes() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, PEDE_AVISOS);
+                else respondeAvisos();
+            });
+        }
+        @JavascriptInterface
+        public boolean travaLigada() { return MainActivity.this.travaLigada(); }
+        /** Ligar e desligar também pedem a digital, o rosto ou a senha. */
+        @JavascriptInterface
+        public void trava(boolean ligar) {
+            runOnUiThread(() -> {
+                Runnable muda = () -> { ajustes().edit().putBoolean("trava", ligar).apply(); protegePrevia(); avisaPagina("travaMudou(" + ligar + ")"); };
+                if (celularTemSenha()) confere(muda); else if (ligar) avisaPagina("travaMudou(false, true)"); else muda.run();
+            });
+        }
         @JavascriptInterface
         public void salvarBackup(String nome, String texto) {
             runOnUiThread(() -> {
@@ -221,7 +327,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int pedido, int resultado, Intent dados) {
         super.onActivityResult(pedido, resultado, dados);
-        if (pedido == PEDE_ARQUIVO) {
+        if (pedido == CONFERE_PESSOA) {
+            if (resultado == RESULT_OK) conferiu();
+        } else if (pedido == PEDE_ARQUIVO) {
             if (escolhaPendente == null) return;
             Uri u = (resultado == RESULT_OK && dados != null) ? dados.getData() : null;
             escolhaPendente.onReceiveValue(u != null ? new Uri[]{u} : null);
@@ -240,6 +348,7 @@ public class MainActivity extends Activity {
 
     /** Botão voltar: o app fecha o que estiver aberto; só sai quando já está no Resumo. */
     private void voltar() {
+        if (cadeado != null) { moveTaskToBack(true); return; }
         web.evaluateJavascript("(window.EW_APP && EW_APP.voltar) ? EW_APP.voltar() : false", v -> {
             if (!"true".equals(v)) moveTaskToBack(true);
         });

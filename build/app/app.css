@@ -96,7 +96,7 @@ body.ew-folha-on .ew-toast{bottom:auto;top:calc(env(safe-area-inset-top) + 12px)
 :is(#ew-ob,#ew-imp) .ob-voltar{appearance:none;border:1px solid var(--line);background:none;color:var(--tx);border-radius:16px;min-height:56px;padding:0 18px;font:600 15px var(--sans);cursor:pointer}
 :is(#ew-ob,#ew-imp) .ob-item{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px 14px 14px;margin-top:12px;position:relative}
 :is(#ew-ob,#ew-imp) .ob-item .x{position:absolute;right:6px;top:6px;appearance:none;border:0;background:none;color:var(--tx3);font-size:22px;width:44px;height:44px;cursor:pointer}
-:is(#ew-ob,#ew-imp) .ob-add{appearance:none;width:100%;margin-top:12px;border:1px dashed var(--line);background:none;color:var(--tx2);border-radius:16px;min-height:52px;font:600 15px var(--sans);cursor:pointer}
+:is(#ew-ob,#ew-imp,#ew-ct) .ob-add{appearance:none;width:100%;margin-top:12px;border:1px dashed var(--line);background:none;color:var(--tx2);border-radius:16px;min-height:52px;font:600 15px var(--sans);cursor:pointer}
 :is(#ew-ob,#ew-imp) .ob-erro{color:var(--crit);font-size:13px;margin-top:10px;min-height:18px}
 :is(#ew-ob,#ew-imp) .ob-marca{display:flex;align-items:center;gap:12px;margin:18px 0 8px}
 :is(#ew-ob,#ew-imp) .ob-marca .sym{width:52px;height:52px;border-radius:15px;display:grid;place-items:center;background:var(--tx);color:var(--bg)}
@@ -905,3 +905,13 @@ html.ew-oculto #ew-contas input:not(:focus){color:transparent;text-shadow:0 0 9p
 #ew-lims .v2-li-v small{font-weight:400;color:var(--v2-tx3)}
 #ew-lims .neg{color:var(--v2-red)} #ew-lims .wrn{color:var(--warn)}
 @media(max-width:350px){html.ew-app header.top .ew-tagline{display:none}}   /* tela muito estreita: os dois botões não deixam espaço para a frase */
+/* importar extrato ou fatura */
+.ew-ext-l{gap:10px;align-items:center;cursor:default}
+.ew-ext-l label{flex:1;min-width:0;display:flex;align-items:center;gap:14px;min-height:48px;cursor:pointer}
+.ew-ext-l input[type=checkbox]{width:22px;height:22px;flex:0 0 auto;margin:0;accent-color:var(--v2-lima)}
+.ew-ext-l .v2-li-t{min-width:0} .ew-ext-l .v2-li-t b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.ew-ext-l .v2-li-t small{white-space:normal}
+.ew-ext-l.off .v2-li-t b,.ew-ext-l.off .ew-ext-v b{opacity:.55}
+.ew-ext-v{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:2px;font:600 15px var(--sans);color:var(--v2-tx)}
+.ew-ext-v .ent{color:var(--v2-ent)}
+.ew-ext-v select{appearance:none;border:1px solid var(--v2-bd);background:var(--v2-pil);color:var(--v2-tx2);border-radius:10px;font:600 13px var(--sans);padding:0 10px;height:32px;text-align:center}

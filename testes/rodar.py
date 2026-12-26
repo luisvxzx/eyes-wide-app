@@ -2480,7 +2480,7 @@ def main():
             src = sw.read_text(encoding="utf-8"); js = src.split('return """', 1)[1].split('"""', 1)[0]
             def ctx_ios(espelho):
                 c = app_ctx(); c.add_init_script("window.__msgs = []; window.webkit = { messageHandlers: { ew: { postMessage: o => { __msgs.push(o); try { const a = JSON.parse(sessionStorage.getItem('__m') || '[]'); a.push(o); sessionStorage.setItem('__m', JSON.stringify(a)); } catch (e) {} } } } };")
-                c.add_init_script(js.replace("\\(json)", json.dumps(espelho))); return c
+                c.add_init_script(js.replace("\\(json)", json.dumps(espelho)).replace("\\(Trava.unica.ligada)", "false")); return c
             q = abre(APP_URL, ctx=ctx_ios({})); q.wait_for_timeout(2400); assert q.is_visible("#ew-ob")
             assert q.evaluate("() => document.documentElement.classList.contains('ew-ios')")
             onboarding(q); lancar(q, "25", "debito", "Padaria")
@@ -2789,6 +2789,98 @@ def main():
                 q.set_viewport_size({"width": w, "height": 700}); q.evaluate("() => EW.mostra('resumo')"); q.wait_for_timeout(80); q.screenshot(path=str(SAIDA / f"app_topo_{w}.png"))
                 igual(q.evaluate("() => { const o = document.getElementById('ew-olho').getBoundingClientRect(), r = document.createRange(); return [...document.querySelectorAll('header.top .hd h1, header.top .hd .sub, header.top .hd p')].filter(e => { r.selectNodeContents(e); const b = r.getBoundingClientRect(); return b.width && b.right > o.left; }).map(e => e.textContent); }"), [], f"título por baixo do olho em {w}px")
             q.set_viewport_size({"width": 440, "height": 956}); q.evaluate("() => EW.mostra('resumo')"); q.tap("#ew-olho"); q.wait_for_timeout(200); igual(q.inner_text("#tab-resumo"), normal); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app instalado: lembretes de contas, fechamento e 'Colocar em dia' (sem valores, sem conta paga); ligar e desligar digital ou rosto passa pelo celular")
+        def _():
+            java = "".join((AQUI.parent / "android/app/src/main/java/com/eyeswide/app" / n).read_text(encoding="utf-8") for n in ("MainActivity.java", "Lembretes.java")); swift = (AQUI.parent / "ios/EyesWide/Tela.swift").read_text(encoding="utf-8")
+            for m in ("lembretes", "pedeLembretes", "travaLigada", "trava"): assert re.search(r"public (?:void|boolean) " + m + r"\(", java) and re.search(r"\b" + m + r": function", swift), m
+            PONTE = """window.__n = { deixa: true, lista: null, trava: sessionStorage.getItem('__trava') === '1' }; const N = window.__n;
+              window.EWAndroid = { salvarBackup() {}, tema() {}, espelho() {}, lerEspelho: () => '{}', lembretes: t => { N.lista = JSON.parse(t); }, pedeLembretes: () => setTimeout(() => EW_APP.lembretesOk(N.deixa)), travaLigada: () => N.trava,
+                trava: v => setTimeout(() => { if (N.semSenha) return EW_APP.travaMudou(false, true); N.trava = v; sessionStorage.setItem('__trava', v ? '1' : ''); EW_APP.travaMudou(v); }) };"""
+            d = dados_pag(); d["fixos"] = [f for f in dados_app()["fixos"] if f["descricao"] == "Aluguel"]; d["fixos"].append({**d["fixos"][0], "id": "f9", "descricao": "Internet", "diaCobranca": 20})
+            c = app_ctx("05/11/2026"); c.add_init_script("if (!localStorage.getItem('eyeswide.dados.v1')) localStorage.setItem('eyeswide.dados.v1', %s);" % json.dumps(json.dumps(d))); c.add_init_script(PONTE); q = abre(APP_URL, ctx=c)
+            lista = lambda: q.evaluate("() => __n.lista"); agenda = lambda agora: [(x["quando"], x["titulo"], x["texto"]) for x in q.evaluate("a => EW_APP.agenda(a)", agora)]
+            liga = lambda k: (q.tap(f'#tab-mais [data-ewlemb="{k}"]'), q.wait_for_timeout(120)); igual(lista(), [], "nada ligado, nada agendado"); abre_mais(q); q.wait_for_timeout(300)
+            q.evaluate("() => { __n.deixa = false; }"); liga("conta"); assert "ajustes do celular" in q.inner_text("#ew-toast"); igual(q.get_attribute('[data-ewlemb="conta"]', "aria-checked"), "false")
+            q.evaluate("() => { __n.deixa = true; }"); liga("conta"); igual(q.get_attribute('[data-ewlemb="conta"]', "aria-checked"), "true")
+            for s in ('[data-ewlemb="conta"]', "[data-ewtrava]"): assert q.locator(s).bounding_box()["width"] >= 44, s
+            igual(q.get_attribute("#ew-tema", "aria-checked"), "true", "o interruptor do tema continua certo"); q.screenshot(path=str(SAIDA / "app_lembretes.png"))
+            igual(agenda("2026-11-05T08:00")[:3], [("2026-11-09T09:00", "Vencem amanhã", "Aluguel e fatura Nubank"), ("2026-11-19T09:00", "Vence amanhã", "Internet"), ("2026-12-09T09:00", "Vence amanhã", "Aluguel")])
+            assert len(lista()) == 3 and "1.000" not in json.dumps(lista()), lista(); liga("fecha"); assert ("2026-12-03T09:00", "Fatura fecha hoje") in [x[:2] for x in agenda("2026-11-05T08:00")]; liga("fecha")
+            liga("colocar"); igual([x[0] for x in agenda("2026-11-05T08:00") if x[1] == "Colocar em dia"], [f"2026-11-{n:02d}T20:00" for n in range(5, 12)]); lancar(q, "30", "debito", "Pão"); q.wait_for_timeout(100)
+            igual([x[0] for x in agenda("2026-11-05T08:00") if x[1] == "Colocar em dia"][0], "2026-11-06T20:00", "já lançou hoje"); igual(q.evaluate("() => __n.lista.filter(x => x.titulo === 'Colocar em dia').length"), 6, "o celular recebeu a lista nova")
+            paga(q); assert "fatura Nubank" not in json.dumps(agenda("2026-11-05T08:00")[:4]), "fatura paga não avisa"
+            vai_para(q, "10/11/2026"); igual(agenda("2026-11-10T08:00")[0], ("2026-11-10T09:00", "Vence hoje", "Aluguel"), "a véspera passou: avisa no dia"); abre_mais(q); q.wait_for_timeout(300)
+            q.evaluate("() => { __n.semSenha = true; }"); q.tap("[data-ewtrava]"); q.wait_for_timeout(100); assert "Cadastre uma senha" in q.inner_text("#ew-toast"); igual(q.get_attribute("[data-ewtrava]", "aria-checked"), "false")
+            q.evaluate("() => { __n.semSenha = false; }"); q.tap("[data-ewtrava]"); q.wait_for_timeout(100); q.reload(); q.wait_for_timeout(500); igual(q.get_attribute("[data-ewtrava]", "aria-checked"), "true"); assert not q.erros, q.erros[:3]; q.context.close()
+            q = abre_com(dados_app(), "05/11/2026"); igual(q.locator("#ew-cel").count(), 0, "no navegador não há o que ligar"); q.context.close()
+        _()
+        # ---- importar extrato e fatura ----
+        def importa(q, texto): q.evaluate("t => EW_TESTE.abreImportar(t)", texto); q.wait_for_timeout(120)
+        EXTL = lambda q: q.evaluate("() => [...document.querySelectorAll('#ew-ext .ew-ext-l')].map(e => [e.querySelector('b').textContent, e.querySelector('input').checked, e.querySelector('small').textContent.split(' · ').slice(1).join(' · ')])")
+        OFX = lambda linhas, cartao=False: ("OFXHEADER:100\nCHARSET:1252\n\n<OFX>" + ("<CREDITCARDMSGSRSV1><CCSTMTRS>" if cartao else "<BANKMSGSRSV1><STMTRS>") + "<BANKTRANLIST>\n"
+            + "\n".join(f"<STMTTRN>\n<TRNTYPE>OTHER\n<DTPOSTED>{d}120000[-3:BRT]\n<TRNAMT>{v}\n<FITID>{i}\n<MEMO>{t}\n</STMTTRN>" for d, v, i, t in linhas) + "</BANKTRANLIST></OFX>")
+        @teste("app: lê OFX e CSV de bancos diferentes (datas, sinais, milhar, cabeçalho no meio, crédito e débito em colunas, parcela na descrição)")
+        def _():
+            q = abre_com(dados_app(), "20/11/2026"); le = lambda t: q.evaluate("t => { const a = EW_TESTE.leExtrato(t); return [a.cartao, a.itens.map(x => [x.d.toLocaleDateString('pt-BR'), x.desc, x.v, x.k, x.n])]; }", t)
+            igual(le(OFX([("20261105", "-35.90", "a1", "Padaria &amp; Caf&eacute;".replace("&eacute;", "é")), ("20261106", "1.234,56", "a2", "PIX RECEBIDO")])), [False, [["05/11/2026", "Padaria & Café", -35.9, 0, 0], ["06/11/2026", "PIX RECEBIDO", 1234.56, 0, 0]]])
+            igual(le("date,title,amount\n2026-11-03,Loja Azul - Parcela 3/10,89.90\n2026-11-04,\"Mercado, Centro\",1200.00\n2026-11-05,Pagamento recebido,-500"), [True, [["03/11/2026", "Loja Azul - Parcela 3/10", 89.9, 3, 10], ["04/11/2026", "Mercado, Centro", 1200, 0, 0], ["05/11/2026", "Pagamento recebido", -500, 0, 0]]])
+            igual(le("Extrato;Agencia 123\n\nData;Histórico;Docto.;Crédito (R$);Débito (R$);Saldo (R$)\n05/11/26;TED JOAO;1;1.500,00;;2.000,00\n06/11/26;BOLETO LUZ;2;;210,45;1.789,55\nTotal;;;1.500,00;210,45;"), [False, [["05/11/2026", "TED JOAO", 1500, 0, 0], ["06/11/2026", "BOLETO LUZ", -210.45, 0, 0]]])
+            igual(le("Data,Valor,Identificador,Descrição\n05/11/2026,-1.234,x9,Compra no débito 24/7\n31/02/2026,5,x,y\n25/12/2026,-10,z,futuro"), [False, [["05/11/2026", "Compra no débito 24/7", -1234, 0, 0]]])
+            importa(q, "isto não é extrato"); assert "Não encontrei lançamentos" in q.inner_text("#ew-toast"); igual(q.locator("#ew-ext").count(), 0); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: importar extrato da conta não repete o que já foi lançado, paga conta fixa, deixa de fora fatura e investimento, e importar de novo não duplica; desfazer")
+        def _():
+            q = abre_com(dados_app(so="Aluguel"), "20/11/2026"); lancar(q, "35,90", "debito", "Padoca"); s0 = SALDO(q); n0 = len(AD(q)["lancamentos"])
+            arq = OFX([("20261119", "-35.90", "a1", "PADARIA REAL"), ("20261111", "-1000.00", "a2", "PAGTO BOLETO IMOBILIARIA"), ("20261112", "250.00", "a3", "PIX RECEBIDO MARIA"), ("20261113", "-48.00", "a4", "FARMACIA"), ("20261113", "-48.00", "a5", "FARMACIA"), ("20261114", "-900.00", "a6", "PAGAMENTO DE FATURA"), ("20261115", "-200.00", "a7", "APLICACAO RDB"), ("20260915", "-10.00", "a8", "ANTIGO")])
+            importa(q, arq); ls = {(x[0], i): x[1:] for i, x in enumerate(EXTL(q))}; m = {}; [m.setdefault(k[0], []).append(v) for k, v in ls.items()]
+            igual([x[0] for x in m["PADARIA REAL"]], [False]); assert "já está no app" in m["PADARIA REAL"][0][1]; igual(m["PAGTO BOLETO IMOBILIARIA"], [[True, "paga Aluguel"]]); igual([x[0] for x in m["FARMACIA"]], [True, True], "duas compras iguais no arquivo são duas")
+            igual((m["PAGAMENTO DE FATURA"][0][0], m["APLICACAO RDB"][0][0], m["ANTIGO"][0][0]), (False, False, False)); q.wait_for_timeout(200); q.screenshot(path=str(SAIDA / "app_importar_conta.png")); assert q.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+            assert "Importar 4 lançamentos" in q.inner_text("#ew-ext-pe"); q.tap('[data-ewext="salva"]'); q.wait_for_timeout(200); igual(len(AD(q)["lancamentos"]), n0 + 4); igual((s0, SALDO(q)), (4964.1, round(4964.1 - 1000 + 250 - 96, 2)))
+            al = [l for l in AD(q)["lancamentos"] if l.get("fixoId") == "f1"]; igual([(l["descricao"], l["data"], l["origem"]) for l in al], [("Aluguel", "11/11/2026", "Fixo")])
+            importa(q, arq); igual([x[1] for x in EXTL(q)], [False] * 8, "de novo: nada marcado"); assert "Nada marcado" in q.inner_text("#ew-ext-pe"); q.evaluate("() => EW_APP.voltar()"); igual(q.locator("#ew-ext").count(), 0)
+            importa(q, OFX([("20261118", "-70.00", "b1", "Posto")])); q.tap('[data-ewext="salva"]'); q.wait_for_timeout(150); s1 = SALDO(q); q.tap("#ew-toast button"); q.wait_for_timeout(150); igual(round(SALDO(q) - s1, 2), 70); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: importar fatura do cartão põe cada compra na fatura certa, cria as parcelas que faltam uma vez só, vira estorno o crédito e não repete assinatura nem implantação")
+        def _():
+            # fecha dia 3, vence dia 10; hoje 20/11: a fatura do arquivo é a que vence em 10/12
+            d = dados_app(so="Streaming"); q = abre_com(d, "20/11/2026"); lancar(q, "60", "0", "Livro")
+            csv = "date,title,amount\n2026-11-19,Livraria,60.00\n2026-11-05,Loja Azul - Parcela 3/5,89.90\n2026-11-06,Mercado,150.00\n2026-11-07,Mercado estorno,-50.00\n2026-11-08,Pagamento recebido,-900.00\n2026-11-09,Streaming,100.00\n2026-10-20,Compra de outubro,30.00"
+            importa(q, csv); m = {x[0]: x[1:] for x in EXTL(q)}; igual({k: v[0] for k, v in m.items()}, {"Livraria": False, "Loja Azul - Parcela 3/5": True, "Mercado": True, "Mercado estorno": True, "Pagamento recebido": False, "Streaming": True, "Compra de outubro": True}); q.wait_for_timeout(200); q.screenshot(path=str(SAIDA / "app_importar_fatura.png"))
+            q.tap('[data-ewext="salva"]'); q.wait_for_timeout(200); ls = AD(q)["lancamentos"]; p = [(l["parcela"], l["vencimentoFatura"], l["data"]) for l in ls if l["descricao"] == "Loja Azul"]; igual([x[:2] for x in p], [(3, "10/12/2026"), (4, "10/01/2027"), (5, "10/02/2027")]); assert len({x[2] for x in p}) == 1
+            igual([(l["valorAssinado"], l["origem"]) for l in ls if l["descricao"] == "Mercado estorno"], [(-50, "Estorno")]); igual([l["vencimentoFatura"] for l in ls if l["descricao"] == "Compra de outubro"], ["10/11/2026"])
+            abre_lanc(q, [l["id"] for l in ls if l["descricao"] == "Loja Azul"][0]); q.tap('#ew-folha [data-ew="salvar"]'); q.wait_for_timeout(200); igual([l["vencimentoFatura"] for l in AD(q)["lancamentos"] if l["descricao"] == "Loja Azul"], ["10/12/2026", "10/01/2027", "10/02/2027"], "editar não muda a fatura da parcela")
+            vai_para(q, "20/12/2026"); igual(len([l for l in AD(q)["lancamentos"] if l["descricao"] == "Streaming" and l["vencimentoFatura"] == "10/12/2026"]), 1, "assinatura não entra duas vezes")
+            importa(q, "date,title,amount\n2026-12-05,Loja Azul - Parcela 4/5,89.90\n2026-12-06,Mercado,10.00"); igual([x[:2] for x in EXTL(q)], [["Mercado", True], ["Loja Azul - Parcela 4/5", False]], "a parcela seguinte já existe"); assert not q.erros, q.erros[:3]; q.context.close()
+            d = dados_app(fixos=[]); d["cartoes"][0].update({"implantadoEm": "05/11/2026", "implantVenc": "10/11/2026"}); q = abre_com(d, "20/11/2026"); importa(q, "date,title,amount\n2026-10-20,Antiga,30.00\n2026-11-10,Nova,20.00"); igual([x[1] for x in EXTL(q)], [True, False]); q.context.close()
+        _()
+        # ---- várias contas ----
+        SC = lambda q: q.evaluate("() => { const s = T.saldosContasDe(EW_TESTE.D); return [s.total, s.principal, ...Object.values(s.contas)]; }")
+        def abre_contas(q): q.evaluate("() => EW.mostra('resumo')"); abre_mais(q); q.tap('#tab-mais [data-ewm="contas"]'); q.wait_for_timeout(100)
+        def nova_conta(q, nome, saldo, separada=False):
+            q.tap('[data-ewct="nova"]'); q.wait_for_timeout(350); q.fill('#ew-cfolha [data-c="nome"]', nome); q.fill('#ew-cfolha [data-c="saldo"]', cents(saldo))
+            if separada: q.select_option('#ew-cfolha [data-c="separada"]', "1")
+            q.tap('#ew-cfolha [data-ewcat="conta"]'); q.wait_for_timeout(350)
+        @teste("app: várias contas somam no saldo, transferir não muda o total, corrigir uma não mexe na outra, saldo informado mantém cada uma e remover devolve para a principal")
+        def _():
+            d = dados_app(so="Aluguel"); q = abre_com(d, "12/10/2026"); igual(q.locator("#ew-contas").count(), 1, "aluguel do dia 10 pendente"); abre_contas(q); nova_conta(q, "Carteira", "200"); igual(SC(q), [5200, 5000, 200]); igual(SALDO(q), 5200)
+            q.tap('[data-ewct="transf"]'); q.wait_for_timeout(350); q.fill('#ew-cfolha [data-c="valor"]', cents("300")); q.tap('#ew-cfolha [data-ewcat="transfere"]'); q.wait_for_timeout(350); igual(SC(q), [5200, 4700, 500]); assert q.locator('[data-ewct="nova"]').bounding_box()["height"] >= 44; q.tap('[data-ewct="edita"]'); q.wait_for_timeout(350); q.screenshot(path=str(SAIDA / "app_conta_editar.png")); q.tap('[data-ewcat="fecha"]'); q.wait_for_timeout(350); q.screenshot(path=str(SAIDA / "app_contas.png"))
+            assert "Conta principal → Carteira" in q.inner_text("#ew-ct"); assert q.evaluate("() => EW_APP.voltar()"); igual(q.locator("#ew-ct").count(), 0); assert "Aluguel" in q.evaluate("() => document.getElementById('ew-contas').textContent"), "criar conta não some com a conta pendente"
+            q.evaluate("() => EW.mostra('resumo')"); lancar(q, "50", "c:c1", "Feira"); igual(SC(q), [5150, 4700, 450]); igual([l.get("conta") for l in AD(q)["lancamentos"]], ["c1"]); lancar(q, "30", "debito", "Uber"); igual(SC(q), [5120, 4670, 450])
+            q.tap("#ew-add"); q.wait_for_timeout(150); q.tap('#ew-folha [data-ew="tipo"][data-v="recebi"]'); q.wait_for_timeout(500); assert "Entrou em qual conta?" in q.inner_text("#ew-folha"); igual(q.locator('#ew-folha [data-ew="onde"]').count(), 2, "cartão não recebe"); q.screenshot(path=str(SAIDA / "app_contas_recebi.png"))
+            q.tap('#ew-folha [data-o="c:c1"]'); q.wait_for_timeout(100); q.fill("#ew-v", cents("100")); q.tap('#ew-folha [data-ew="salvar"]'); q.wait_for_timeout(200); igual(SC(q), [5220, 4670, 550])
+            abre_lanc(q, AD(q)["lancamentos"][0]["id"]); igual(q.get_attribute('#ew-folha [data-o="c:c1"]', "aria-checked"), "true"); q.tap('#ew-folha [data-o="debito"]'); q.wait_for_timeout(100); q.tap('#ew-folha [data-ew="salvar"]'); q.wait_for_timeout(200); igual(SC(q), [5220, 4620, 600], "mudar a conta do lançamento")
+            abre_contas(q); q.tap('[data-ewct="edita"]'); q.wait_for_timeout(350); q.fill('#ew-cfolha [data-c="saldo"]', cents("580")); q.tap('#ew-cfolha [data-ewcat="conta"]'); q.wait_for_timeout(350); igual(SC(q), [5200, 4620, 580], "corrigir a carteira"); q.evaluate("() => EW_APP.voltar()")
+            vai_para(q, "15/10/2026"); edita(q, "saldo", "saldo", cents("4000")); igual(SC(q), [4580, 4000, 580], "o saldo digitado é o da principal"); lancar_antigo = q.evaluate("() => { EW_TESTE.D.lancamentos.push({ id: 900, conta: 'c1', data: '13/10/2026', descricao: 'Velho', valor: 10, valorAssinado: 10, sinal: '+', categoria: 'Diário', origem: 'App' }); EW.render(EW_TESTE.D); }"); igual(SC(q), [4580, 4000, 580], "anterior ao saldo informado não mexe em nenhuma")
+            q.on("dialog", lambda dg: dg.accept()); abre_contas(q); q.tap('[data-ewct="edita"]'); q.wait_for_timeout(350); q.tap('[data-ewcat="tiraconta"]'); q.wait_for_timeout(350); igual(SC(q), [4580, 4580, 0]); igual(q.locator('[data-ewct="edita"]').count(), 0); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: conta separada (vale-refeição) tem saldo próprio, não entra no saldo nem na sobra, aparece em Gastos por categoria; importar extrato direto nela")
+        def _():
+            q = abre_com(dados_app(so="Aluguel", categorias=[{"nome": "Alimentação", "cor": 0}]), "08/10/2026"); nums = lambda: q.evaluate("() => [EW.R.atual.performance, EW.R.atual.mediaDiaria]"); abre_contas(q); n0 = nums(); nova_conta(q, "Vale", "600", True); igual(SC(q), [5000, 5000, 600]); q.evaluate("() => EW_APP.voltar()"); q.evaluate("() => EW.mostra('resumo')")
+            q.tap("#ew-add"); q.wait_for_timeout(150); q.fill("#ew-v", cents("45")); q.fill("#ew-d", "Almoço"); q.tap('#ew-folha [data-o="c:c1"]'); q.wait_for_timeout(100); igual(q.locator("#ew-parc").count(), 0); q.tap('#ew-folha [data-ew="salvar"]'); q.wait_for_timeout(200); igual(SC(q), [5000, 5000, 555]); igual(nums(), n0, "sobra e média do dia a dia não mudam")
+            igual(q.evaluate("() => EW.gastosPorCat(new Date(2026, 9, 1), new Date(2026, 9, 8)).map(x => x.total)"), [45]); q.tap("#ew-add"); q.wait_for_timeout(150); igual(q.get_attribute('#ew-folha [data-o="c:c1"]', "aria-checked"), "true", "lembra a última conta"); q.evaluate("() => EW_APP.voltar()"); q.wait_for_timeout(300)
+            importa(q, "Data;Descrição;Valor\n07/10/2026;Padaria;-12,00\n08/10/2026;ALMOCO;-45,00\n06/10/2026;Imobiliaria;-1000,00"); igual({x[0]: x[1] for x in EXTL(q)}, {"Padaria": True, "ALMOCO": True, "Imobiliaria": True}); q.select_option('[data-ewexto]', "c:c1"); q.wait_for_timeout(100); m = {x[0]: x[1:] for x in EXTL(q)}
+            igual((m["ALMOCO"][0], m["Padaria"][0], m["Imobiliaria"][1]), (False, True, ""), "repetido só na mesma conta; conta fixa só na principal"); q.tap('#ew-ext label:has-text("Imobiliaria") input'); q.tap('[data-ewext="salva"]'); q.wait_for_timeout(200); igual(SC(q), [5000, 5000, 543]); assert not q.erros, q.erros[:3]; q.context.close()
         _()
         nav.close()
 
