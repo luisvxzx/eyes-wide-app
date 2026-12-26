@@ -8,8 +8,12 @@ const DADOS = (function () {
   const pad = n => String(n).padStart(2, "0"), agora = new Date();
   let hj = pad(agora.getDate()) + "/" + pad(agora.getMonth() + 1) + "/" + agora.getFullYear();
   try { const t = localStorage.getItem("eyeswide.hoje"); if (t) hj = t; } catch (e) {}       /* só para testes */
-  let d = null; try { d = JSON.parse(localStorage.getItem("eyeswide.dados.v1")); } catch (e) {}
-  if (!d || typeof d !== "object" || !Array.isArray(d.lancamentos)) d = { meta: { novo: true }, config: {}, cartoes: [], fixos: [], lancamentos: [], conciliacoes: [] };
+  let d = null, texto = null; try { texto = localStorage.getItem("eyeswide.dados.v1"); d = JSON.parse(texto); } catch (e) {}
+  if (!d || typeof d !== "object" || !Array.isArray(d.lancamentos)) {
+    d = { meta: { novo: true }, config: {}, cartoes: [], fixos: [], lancamentos: [], conciliacoes: [] };
+    /* havia dados, mas não dá para ler: guarda uma cópia e o app avisa, em vez de abrir como se fosse a primeira vez */
+    if (texto) { d.meta.danificado = true; try { localStorage.setItem("eyeswide.dados.danificado", texto); } catch (e) {} }
+  }
   d.meta = Object.assign({}, d.meta, { planilha: "EYES WIDE", origem: "app", dataReferencia: hj, geradoEm: hj });
   return d;
 })();

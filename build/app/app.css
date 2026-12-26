@@ -71,6 +71,10 @@ body.ew-folha-on .ew-toast{bottom:auto;top:calc(env(safe-area-inset-top) + 12px)
 .ew-conta input{width:110px;font:700 15px var(--sans);text-align:right;background:var(--bg2);border:1px solid var(--line);border-radius:10px;color:var(--tx);padding:8px 10px;min-height:40px}
 .ew-conta button{appearance:none;border:0;border-radius:12px;background:var(--ew-accent,#b8e62e);color:#0c0d10;font:700 14px var(--sans);min-height:44px;padding:0 14px;cursor:pointer;white-space:nowrap}
 [data-theme=light] .ew-conta button{color:#fff}
+.ew-conta button.ew-disp,[data-theme=light] .ew-conta button.ew-disp{display:block;background:none;color:var(--tx2);font-weight:600;font-size:13px;padding:0;text-decoration:underline;text-underline-offset:3px}
+.ew-dan-b{display:grid;gap:10px;margin-top:22px}
+.ew-dan-b button{margin:0}
+.ew-dan-b .ob-voltar{appearance:none;border:1px solid var(--line);background:none;color:var(--tx);border-radius:16px;min-height:56px;padding:0 18px;font:600 15px var(--sans);cursor:pointer}
 /* lista de movimentações: tocar edita */
 .ew-app .mv-l{cursor:pointer}
 .ew-app .mv-l:active{background:var(--bg2)}

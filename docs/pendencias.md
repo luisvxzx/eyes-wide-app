@@ -25,5 +25,10 @@ Implementada e testada no Chromium. Falta:
 - **Conferir primeiro no navegador** (`eyes-wide-teste.html`, gerado por `ferramentas/gerar_teste.py`) e **depois no iPhone:** C-08; a conta do herói fechando com ele; Colocar em dia (aviso, linhas vazias, débito/crédito, categoria, salvar); C-10/C-11/C-12, inclusive os três rótulos do seletor do Lançar cabendo com folga; categorias (escolher no Lançar, criar, consultar por período).
 - **Fase nativa futura (fora desta rodada):** lembrete às 20h para o "Colocar em dia" (opt-in).
 
+## Correções de 26/12/2026
+- Testadas no Chromium. As cascas já têm o HTML novo; o APK versionCode 8 e a build 4 ainda não foram gerados, então saem com estas correções.
+- Falta a segunda cópia dos dados no Android (o iPhone já tem o espelho em arquivo): fica para a etapa das builds.
+- Open Finance: possibilidade para uma atualização futura.
+
 ## iOS (sideload)
 - Backup antes de cada renovação do sideload iOS (7 dias): os dados do app vivem só no iPhone; reinstalar por cima pelo Xcode com o mesmo bundle mantém os dados, mas se o app for apagado do aparelho antes de reinstalar, os dados vão junto. Fazer o backup em Mais antes de cada renovação, até a fase com conta Apple Developer paga (janeiro de 2027), quando o ciclo de 7 dias acaba.

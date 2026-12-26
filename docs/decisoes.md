@@ -54,3 +54,12 @@ Pedido: `prompt-combinado-code-v3.md`; teto: `correcao-motor-teto-outlier-v1.md`
   - **Categorias:** a lista fica em `D.categorias` (vai junto no backup); paleta de 8 cores automáticas. Mais › Categorias também cria categoria. Apagar tem "Desfazer".
   - **Gastos por categoria:** conta pela data da compra (parcelado entra inteiro na data); fora ficam onboarding, implantação, ajuste, Recebi, Guardei e estimativas. O extrato aberto por ela usa a mesma regra, então os totais batem por construção.
   - **C-10:** sem o fechar, a edição também cancela tocando fora da folha (ou com Escape).
+
+## Correções da previsão e dos dados (26/12/2026)
+Pedido do dono do projeto depois da análise do repositório. Escolhas de implementação:
+- **Fixo de cartão vira lançamento no vencimento da fatura** (origem "Fixo cartão"), um por mês; antes disso continua só previsto. Substitui a regra "fixo de cartão nunca vira lançamento no app". `lancadoAte` no fixo evita repetir e evita que um apagado volte. Não conta como dia lançado nem como base da média de avulsos.
+- **Contas não confirmadas** de meses anteriores continuam em "Contas para confirmar" e na projeção, até "Pago", "Recebi" ou "Dispensar". Só valem as que venceram do último saldo informado em diante: as anteriores já estão dentro daquele saldo. A sobra do mês atual não muda por causa delas.
+- **Contas fixas têm `id`** e o pagamento guarda `fixoId`: renomear não solta mais o pagamento, e o nome antigo fica no histórico.
+- **Vencimento 29, 30 ou 31** em mês curto cai no último dia do mês (cartão e conta fixa). Compras já gravadas na fatura errada são corrigidas uma vez, na abertura.
+- **"Hoje" é conferido** quando o app volta para a tela e a cada minuto.
+- **Dados ilegíveis** abrem uma tela própria (restaurar, salvar a cópia, começar do zero), nunca o onboarding direto. A cópia fica em `eyeswide.dados.danificado`.
