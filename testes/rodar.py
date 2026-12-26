@@ -2854,6 +2854,34 @@ def main():
             importa(q, "date,title,amount\n2026-12-05,Loja Azul - Parcela 4/5,89.90\n2026-12-06,Mercado,10.00"); igual([x[:2] for x in EXTL(q)], [["Mercado", True], ["Loja Azul - Parcela 4/5", False]], "a parcela seguinte já existe"); assert not q.erros, q.erros[:3]; q.context.close()
             d = dados_app(fixos=[]); d["cartoes"][0].update({"implantadoEm": "05/11/2026", "implantVenc": "10/11/2026"}); q = abre_com(d, "20/11/2026"); importa(q, "date,title,amount\n2026-10-20,Antiga,30.00\n2026-11-10,Nova,20.00"); igual([x[1] for x in EXTL(q)], [True, False]); q.context.close()
         _()
+        # ---- várias contas ----
+        SC = lambda q: q.evaluate("() => { const s = T.saldosContasDe(EW_TESTE.D); return [s.total, s.principal, ...Object.values(s.contas)]; }")
+        def abre_contas(q): q.evaluate("() => EW.mostra('resumo')"); abre_mais(q); q.tap('#tab-mais [data-ewm="contas"]'); q.wait_for_timeout(100)
+        def nova_conta(q, nome, saldo, separada=False):
+            q.tap('[data-ewct="nova"]'); q.wait_for_timeout(350); q.fill('#ew-cfolha [data-c="nome"]', nome); q.fill('#ew-cfolha [data-c="saldo"]', cents(saldo))
+            if separada: q.select_option('#ew-cfolha [data-c="separada"]', "1")
+            q.tap('#ew-cfolha [data-ewcat="conta"]'); q.wait_for_timeout(350)
+        @teste("app: várias contas somam no saldo, transferir não muda o total, corrigir uma não mexe na outra, saldo informado mantém cada uma e remover devolve para a principal")
+        def _():
+            d = dados_app(so="Aluguel"); q = abre_com(d, "12/10/2026"); igual(q.locator("#ew-contas").count(), 1, "aluguel do dia 10 pendente"); abre_contas(q); nova_conta(q, "Carteira", "200"); igual(SC(q), [5200, 5000, 200]); igual(SALDO(q), 5200)
+            q.tap('[data-ewct="transf"]'); q.wait_for_timeout(350); q.fill('#ew-cfolha [data-c="valor"]', cents("300")); q.tap('#ew-cfolha [data-ewcat="transfere"]'); q.wait_for_timeout(350); igual(SC(q), [5200, 4700, 500]); q.screenshot(path=str(SAIDA / "app_contas.png"))
+            assert "Conta principal → Carteira" in q.inner_text("#ew-ct"); assert q.evaluate("() => EW_APP.voltar()"); igual(q.locator("#ew-ct").count(), 0); assert "Aluguel" in q.evaluate("() => document.getElementById('ew-contas').textContent"), "criar conta não some com a conta pendente"
+            q.evaluate("() => EW.mostra('resumo')"); lancar(q, "50", "c:c1", "Feira"); igual(SC(q), [5150, 4700, 450]); igual([l.get("conta") for l in AD(q)["lancamentos"]], ["c1"]); lancar(q, "30", "debito", "Uber"); igual(SC(q), [5120, 4670, 450])
+            q.tap("#ew-add"); q.wait_for_timeout(150); q.tap('#ew-folha [data-ew="tipo"][data-v="recebi"]'); q.wait_for_timeout(500); assert "Entrou em qual conta?" in q.inner_text("#ew-folha"); igual(q.locator('#ew-folha [data-ew="onde"]').count(), 2, "cartão não recebe"); q.screenshot(path=str(SAIDA / "app_contas_recebi.png"))
+            q.tap('#ew-folha [data-o="c:c1"]'); q.wait_for_timeout(100); q.fill("#ew-v", cents("100")); q.tap('#ew-folha [data-ew="salvar"]'); q.wait_for_timeout(200); igual(SC(q), [5220, 4670, 550])
+            abre_lanc(q, AD(q)["lancamentos"][0]["id"]); igual(q.get_attribute('#ew-folha [data-o="c:c1"]', "aria-checked"), "true"); q.tap('#ew-folha [data-o="debito"]'); q.wait_for_timeout(100); q.tap('#ew-folha [data-ew="salvar"]'); q.wait_for_timeout(200); igual(SC(q), [5220, 4620, 600], "mudar a conta do lançamento")
+            abre_contas(q); q.tap('[data-ewct="edita"]'); q.wait_for_timeout(350); q.fill('#ew-cfolha [data-c="saldo"]', cents("580")); q.tap('#ew-cfolha [data-ewcat="conta"]'); q.wait_for_timeout(350); igual(SC(q), [5200, 4620, 580], "corrigir a carteira"); q.evaluate("() => EW_APP.voltar()")
+            vai_para(q, "15/10/2026"); edita(q, "saldo", "saldo", cents("4000")); igual(SC(q), [4580, 4000, 580], "o saldo digitado é o da principal"); lancar_antigo = q.evaluate("() => { EW_TESTE.D.lancamentos.push({ id: 900, conta: 'c1', data: '13/10/2026', descricao: 'Velho', valor: 10, valorAssinado: 10, sinal: '+', categoria: 'Diário', origem: 'App' }); EW.render(EW_TESTE.D); }"); igual(SC(q), [4580, 4000, 580], "anterior ao saldo informado não mexe em nenhuma")
+            q.on("dialog", lambda dg: dg.accept()); abre_contas(q); q.tap('[data-ewct="edita"]'); q.wait_for_timeout(350); q.tap('[data-ewcat="tiraconta"]'); q.wait_for_timeout(350); igual(SC(q), [4580, 4580, 0]); igual(q.locator('[data-ewct="edita"]').count(), 0); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: conta separada (vale-refeição) tem saldo próprio, não entra no saldo nem na sobra, aparece em Gastos por categoria; importar extrato direto nela")
+        def _():
+            q = abre_com(dados_app(so="Aluguel", categorias=[{"nome": "Alimentação", "cor": 0}]), "08/10/2026"); nums = lambda: q.evaluate("() => [EW.R.atual.performance, EW.R.atual.mediaDiaria]"); abre_contas(q); n0 = nums(); nova_conta(q, "Vale", "600", True); igual(SC(q), [5000, 5000, 600]); q.evaluate("() => EW_APP.voltar()"); q.evaluate("() => EW.mostra('resumo')")
+            q.tap("#ew-add"); q.wait_for_timeout(150); q.fill("#ew-v", cents("45")); q.fill("#ew-d", "Almoço"); q.tap('#ew-folha [data-o="c:c1"]'); q.wait_for_timeout(100); igual(q.locator("#ew-parc").count(), 0); q.tap('#ew-folha [data-ew="salvar"]'); q.wait_for_timeout(200); igual(SC(q), [5000, 5000, 555]); igual(nums(), n0, "sobra e média do dia a dia não mudam")
+            igual(q.evaluate("() => EW.gastosPorCat(new Date(2026, 9, 1), new Date(2026, 9, 8)).map(x => x.total)"), [45]); q.tap("#ew-add"); q.wait_for_timeout(150); igual(q.get_attribute('#ew-folha [data-o="c:c1"]', "aria-checked"), "true", "lembra a última conta"); q.evaluate("() => EW_APP.voltar()"); q.wait_for_timeout(300)
+            importa(q, "Data;Descrição;Valor\n07/10/2026;Padaria;-12,00\n08/10/2026;ALMOCO;-45,00\n06/10/2026;Imobiliaria;-1000,00"); igual({x[0]: x[1] for x in EXTL(q)}, {"Padaria": True, "ALMOCO": True, "Imobiliaria": True}); q.select_option('[data-ewexto]', "c:c1"); q.wait_for_timeout(100); m = {x[0]: x[1:] for x in EXTL(q)}
+            igual((m["ALMOCO"][0], m["Padaria"][0], m["Imobiliaria"][1]), (False, True, ""), "repetido só na mesma conta; conta fixa só na principal"); q.tap('#ew-ext label:has-text("Imobiliaria") input'); q.tap('[data-ewext="salva"]'); q.wait_for_timeout(200); igual(SC(q), [5000, 5000, 543]); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
         nav.close()
 
     ok = sum(1 for r in RES if r[0]); falhas = [r for r in RES if not r[0]]

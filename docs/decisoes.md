@@ -106,3 +106,10 @@ Fase nativa que estava prevista. Tudo começa desligado e fica em Mais › Neste
 - **Repetido:** mesmo identificador do banco, ou mesmo valor com até 3 dias de diferença, na mesma conta ou fatura. Cada lançamento do app só casa com uma linha do arquivo.
 - **Conta fixa:** nome igual ou mesmo valor perto do dia de cobrança vira o pagamento dela.
 - **Fatura do cartão:** compra na fatura da data; crédito vira estorno; "3/10" cria também as parcelas que faltam. O sinal das compras é o da maioria do arquivo, porque cada banco usa um.
+
+## Várias contas (26/12/2026)
+- **Conta principal** é o saldo total menos as outras contas que entram nele. Faturas, contas fixas e previsão saem sempre dela. Quem não cria outra conta não vê diferença.
+- **Conta que entra no saldo** (carteira, outro banco): soma no saldo total e na previsão. Transferir entre elas não é gasto nem entrada.
+- **Conta separada** (vale-refeição, vale-alimentação): saldo próprio, fora do saldo, da sobra, da média e da previsão. O gasto dela aparece só em Gastos por categoria e nos limites.
+- **Corrigir o saldo** de uma conta grava a diferença (`ajustesConta`) e não uma conferência nova, para não sumir com contas pendentes. O saldo digitado em Editar é o da principal; a conferência guarda quanto havia em cada uma das outras.
+- **Remover** passa o saldo para a principal; a separada só deixa de aparecer. O histórico fica.

@@ -1049,7 +1049,9 @@ function fotografa(D){
     mesAnual: parseNum(f.mesAnual) || 0,   // modo app: 1 a 12 = acontece uma vez por ano, só nesse mês (IPVA, matrícula, 13º); 0 = todo mês
     ativo: f.ativo === undefined || f.ativo === "" ? true : sim(f.ativo)
   }));
-  const lanc = (D.lancamentos || []).map(l => {
+  /* modo app, várias contas: as que "entram no saldo" (carteira, outro banco) só dividem o saldo total; as separadas (vale-refeição) ficam fora de tudo */
+  const contas = D.contas || [], separada = new Set(contas.filter(c => c.separada).map(c => c.id));
+  let lanc = (D.lancamentos || []).map(l => {
     const data = parseData(l.data), venc = parseData(l.vencimentoFatura);
     const valor = parseNum(l.valor), sinal = String(l.sinal || "+").trim() === "-" ? -1 : 1;
     const va = (l.valorAssinado === undefined || l.valorAssinado === "" || l.valorAssinado === null) ? r2(valor * sinal) : parseNum(l.valorAssinado);
@@ -1057,11 +1059,14 @@ function fotografa(D){
       id: l.id, fixoId: l.fixoId, data, mes: data ? mk(data) : null, desc: l.descricao, n: norm(l.descricao), valor, sinal, va,
       cat: norm(l.categoria), sub: l.subcategoria, nat: norm(l.natureza), cartao: l.cartao || "",
       parcela: parseNum(l.parcela), totalParcelas: parseNum(l.totalParcelas), venc, mesVenc: venc ? mk(venc) : null,
-      origem: norm(l.origem), obs: l.observacao || "", tags: String(l.tags || "").split(/[,;]/).map(s => s.trim()).filter(Boolean)
+      conta: l.conta || "", origem: norm(l.origem), obs: l.observacao || "", tags: String(l.tags || "").split(/[,;]/).map(s => s.trim()).filter(Boolean)
     };
   }).filter(l => l.data);
+  const lancSep = lanc.filter(l => separada.has(l.conta)); if (lancSep.length) lanc = lanc.filter(l => !separada.has(l.conta));
+  const ajustes = (D.ajustesConta || []).map(a => ({ id: a.id, conta: a.conta, data: parseData(a.data), valor: parseNum(a.valor) })).filter(a => a.data);
+  const transf = (D.transferencias || []).map(t => ({ id: t.id, de: t.de || "", para: t.para || "", data: parseData(t.data), valor: parseNum(t.valor) })).filter(t => t.data);
   const conc = (D.conciliacoes || []).map(c => ({ data: parseData(c.data), tipo: norm(c.tipo), ref: c.referencia, real: parseNum(c.valorReal),
-    ateId: c.ateId === undefined || c.ateId === null || c.ateId === "" ? null : parseNum(c.ateId) }));
+    ateId: c.ateId === undefined || c.ateId === null || c.ateId === "" ? null : parseNum(c.ateId), contas: c.contas || {} }));
   vincularFixos(fixos, lanc);
   // cada compra/fixo de cartão pertence a um cartão (pelo nome ou por um apelido da aba Cartoes).
   // Nome desconhecido, ou vazio com mais de um cartão: conta no primeiro cartão e vira aviso "Conferir na planilha".
@@ -1095,7 +1100,7 @@ function fotografa(D){
   const app = cfg.inicioApp ? parseData(cfg.inicioApp) : null, diarioSemente = (parseNum(cfg.diarioMensal) || 0) / 30;
   const semEstim = D.semEstimativas === true;   // chave global (Mais › Inclusão de estimativas): desligada = só fixo e lançado
   const dispensadas = new Set(D.contasDispensadas || []);   // modo app: contas de meses anteriores que a pessoa dispensou ("id do fixo|mês")
-  return { meta, hoje, cartoes, fixos, lanc, conc, pagos, dispensadas, metaEcon, faixaMax, app, diarioSemente, semMeta, semEstim };
+  return { meta, hoje, cartoes, fixos, lanc, lancSep, contas, separada, ajustes, transf, conc, pagos, dispensadas, metaEcon, faixaMax, app, diarioSemente, semMeta, semEstim };
 }
 
 /* ---------- regras do cartão ---------- */
@@ -1551,8 +1556,23 @@ function movimentosConta(S, anc){ return guarda(S, "movimentos|" + S.conc.indexO
     movs.push([+dl, fluxoConta(l) + (l.abat || 0), depois]);
   });
   S.pagos.forEach(p => movs.push([+p.data, -p.valor, anc.ateId != null && p.id > anc.ateId && !p.noSaldo]));
+  S.ajustes.filter(a => !S.separada.has(a.conta)).forEach(a => movs.push([+a.data, a.valor, anc.ateId != null && a.id > anc.ateId]));   // conta nova ou corrigida muda o total
   return movs;
 }); }
+/* modo app: saldo de cada conta hoje. As que entram no saldo partem do mesmo saldo informado que o total (que guarda quanto havia em cada uma),
+   então a principal é sempre o total menos elas. As separadas somam tudo desde que foram criadas. */
+function saldosContas(S){
+  const anc = ancoraSaldo(S), total = saldoConta(S), out = {}; let soma1 = 0;
+  S.contas.forEach(c => {
+    let s = c.separada || !anc ? 0 : parseNum(anc.contas[c.id]) || 0;
+    const conta = (data, id, valor, recons) => { if (data <= S.hoje && (c.separada || !anc || data > anc.data || (+data === +anc.data && anc.ateId != null && id > anc.ateId && !recons))) s += valor; };
+    (c.separada ? S.lancSep : S.lanc).forEach(l => { if (l.conta === c.id && l.cat !== CAT.cartao) conta(l.data, +l.id || 0, fluxoConta(l), RECONS.includes(l.origem)); });
+    S.ajustes.forEach(a => { if (a.conta === c.id) conta(a.data, a.id, a.valor); });
+    S.transf.forEach(t => { if (t.de === c.id) conta(t.data, t.id, -t.valor); if (t.para === c.id) conta(t.data, t.id, t.valor); });
+    out[c.id] = r2(s); if (!c.separada) soma1 += out[c.id];
+  });
+  return { contas: out, total: total ? total.valor : 0, principal: r2((total ? total.valor : 0) - soma1) };
+}
 function saldoEmConta(S, anc, d){
   const a = +anc.data, ate = +d, movs = movimentosConta(S, anc);
   let s = anc.real;
@@ -1814,7 +1834,7 @@ function calcular(D){
     reservaInicial, ecoTotal, reservaAcumulada: r2(reservaInicial + ecoTotal), ultimasCompras, verif: verificacoes(S) };
 }
 
-return { umaVez, oculta: v => { if (v !== undefined) oculto = !!v; return oculto; }, diarioInfo: D => { const S = prepara(D); return S.app ? diarioApp(S) : null; }, previsaoDe: (D, k) => previsaoMes(prepara(D), k), mesItensDe: (D, k) => mesItens(prepara(D), k), soLancados, contasPendentesDe: D => contasPendentes(prepara(D)), vencimentosDe: (D, dias) => vencimentos(prepara(D), dias), vinculoIds: D => prepara(D).lanc.filter(l => l.fixo).map(l => [l.id, l.fixo.id]), vinculoFixos: D => { const S = prepara(D); return S.lanc.map(l => [l.id, (fixoDoLanc(S, l) || {}).desc || null]); }, calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
+return { umaVez, oculta: v => { if (v !== undefined) oculto = !!v; return oculto; }, diarioInfo: D => { const S = prepara(D); return S.app ? diarioApp(S) : null; }, previsaoDe: (D, k) => previsaoMes(prepara(D), k), mesItensDe: (D, k) => mesItens(prepara(D), k), soLancados, saldosContasDe: D => saldosContas(prepara(D)), contasPendentesDe: D => contasPendentes(prepara(D)), vencimentosDe: (D, dias) => vencimentos(prepara(D), dias), vinculoIds: D => prepara(D).lanc.filter(l => l.fixo).map(l => [l.id, l.fixo.id]), vinculoFixos: D => { const S = prepara(D); return S.lanc.map(l => [l.id, (fixoDoLanc(S, l) || {}).desc || null]); }, calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
 })();
 
 /* ============================================================
@@ -1885,6 +1905,7 @@ function eventosDia(linha, dia){
       .reduce((acc, l) => { if (l.cat === "cartao") { const f = acc.find(x => x.fat); const v = l.va - (l.abat || 0); if (f) f.valor -= v; else acc.push({ fat: true, desc: "Fatura do cartão", valor: -v }); }
         else acc.push({ desc: l.desc, valor: l.cat === "entrada" ? l.va : -l.va }); return acc; }, [])
       .concat(R.S.pagos.filter(p => T.mk(p.data) === linha.k && p.data.getDate() === dia.d).map(p => ({ desc: "Pagamento da fatura · " + (R.S.cartoes.find(c => c.n === p.cartaoN) || { nome: "Cartão" }).nome, valor: -p.valor })))
+      .concat(R.S.ajustes.filter(a => !R.S.separada.has(a.conta) && T.mk(a.data) === linha.k && a.data.getDate() === dia.d).map(a => ({ desc: "Saldo informado · " + ((R.S.contas.find(c => c.id === a.conta) || {}).nome || "conta"), valor: a.valor })))
       .filter(e => !e.fat || Math.abs(e.valor) > 0.004);
   }
   const out = [];
@@ -2922,7 +2943,7 @@ const V2MV_EXTRA = { saida: "Contas fixas", diario: "Dia a dia", economia: "Econ
 function v2MvMeta(l, nomeC){
   const base = l.sub ? esc(l.sub) : ({ entrada: "Entrada", saida: "Conta fixa", diario: "Dia a dia", economia: "Economia", cartao: "Cartão" })[l.cat] || "";
   const onde = l.cat === "cartao" ? esc(nomeC(l.cartaoN) || "Cartão") + (l.totalParcelas > 1 ? " · " + l.parcela + "/" + l.totalParcelas : "")
-    : l.cat === "entrada" ? (l.nat === "fixa" ? "Fixa" : "Avulsa") : l.cat === "economia" ? "Reserva" : "Débito";
+    : l.cat === "entrada" ? (l.nat === "fixa" ? "Fixa" : "Avulsa") : l.cat === "economia" ? "Reserva" : l.conta ? esc((R.S.contas.find(c => c.id === l.conta) || { nome: "Débito" }).nome) : "Débito";
   return base + " · " + onde;
 }
 function v2MvDia(d){
@@ -2936,19 +2957,20 @@ const ORIG_INI = ["onboarding", "implantacao", "ajuste"];
 /* gasto do mês por categoria com o ritmo: conta fixa conta pelo que já foi pago; o resto (dia a dia e cartão) é projetado pelos dias que passaram */
 function ritmoCat(){
   const h = R.S.hoje, hd = h.getDate(), nd = T.diasNoMes(R.kh), m = new Map();
-  R.S.lanc.filter(l => gastoReal(l, new Date(h.getFullYear(), h.getMonth(), 1), h)).forEach(l => { const o = m.get(l.sub || "") || { total: 0, fixo: 0 }; o.total = r2(o.total + l.va); if (l.cat === "saida" || l.fixo) o.fixo = r2(o.fixo + l.va); m.set(l.sub || "", o); });
+  comSeparadas().filter(l => gastoReal(l, new Date(h.getFullYear(), h.getMonth(), 1), h)).forEach(l => { const o = m.get(l.sub || "") || { total: 0, fixo: 0 }; o.total = r2(o.total + l.va); if (l.cat === "saida" || l.fixo) o.fixo = r2(o.fixo + l.va); m.set(l.sub || "", o); });
   m.forEach(o => { o.porDia = Math.max(0, o.total - o.fixo) / hd; o.previsto = r2(o.fixo + o.porDia * nd); });
   return m;
 }
+const comSeparadas = () => R.S.lancSep.length ? R.S.lanc.concat(R.S.lancSep) : R.S.lanc;   // gasto por categoria inclui o vale-refeição
 const gastoReal = (l, desde, ate) => ["diario", "cartao", "saida"].includes(l.cat) && !ORIG_INI.includes(l.origem) && l.va !== 0 && l.data >= desde && l.data <= ate;
 function gastosPorCat(desde, ate){
   const m = new Map();
-  R.S.lanc.filter(l => gastoReal(l, desde, ate)).forEach(l => { const k = l.sub || "", o = m.get(k) || { cat: k, total: 0, n: 0 }; o.total = r2(o.total + l.va); o.n++; m.set(k, o); });
+  comSeparadas().filter(l => gastoReal(l, desde, ate)).forEach(l => { const k = l.sub || "", o = m.get(k) || { cat: k, total: 0, n: 0 }; o.total = r2(o.total + l.va); o.n++; m.set(k, o); });
   return [...m.values()];
 }
 function renderMovPer(){
   const M = UI.mov, P = M.per, nomeC = n => { const c = R.S.cartoes.find(c => c.n === n); return c ? c.nome : ""; };
-  const lista = R.S.lanc.filter(l => gastoReal(l, P.desde, P.ate) && (l.sub || "") === P.cat).sort((a, b) => (b.data - a.data) || ((+b.id || 0) - (+a.id || 0)));
+  const lista = comSeparadas().filter(l => gastoReal(l, P.desde, P.ate) && (l.sub || "") === P.cat).sort((a, b) => (b.data - a.data) || ((+b.id || 0) - (+a.id || 0)));
   const tot = r2(lista.reduce((a, l) => a + l.va, 0)), grupos = [];
   lista.forEach(l => { const g = v2MvDia(l.data); if (!grupos.length || grupos[grupos.length - 1][0] !== g) grupos.push([g, []]); grupos[grupos.length - 1][1].push(l); });
   const linha = l => `<button type="button" class="v2-li mv-l" data-lid="${esc(l.id)}"><span class="v2-chip ${l.cat}" aria-hidden="true">${esc((String(l.sub || l.desc || "?").trim()[0] || "?").toUpperCase())}</span>

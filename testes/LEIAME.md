@@ -4,7 +4,7 @@ Rode depois de **qualquer** alteração no painel, a partir da raiz do projeto:
 
     python3 testes/rodar.py painel-termometro.html
 
-Saída esperada: `201/201 testes passaram`. Capturas de cada aba ficam em `saida/` para você conferir o visual.
+Saída esperada: `203/203 testes passaram`. Capturas de cada aba ficam em `saida/` para você conferir o visual.
 O teste procura o `Codigo.gs` na mesma pasta do painel.
 
 ## O que os testes travam
