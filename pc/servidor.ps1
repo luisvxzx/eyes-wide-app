@@ -2,8 +2,12 @@
 # Usa só o que já vem no Windows. Deixe esta janela aberta enquanto usa o app; para sair, feche a janela.
 $porta = 8000
 $pasta = Split-Path -Parent $MyInvocation.MyCommand.Path
+# o app pode estar nesta pasta (cópia solta) ou no lugar dele no projeto (build\app)
+$projeto = Join-Path (Split-Path -Parent $pasta) (Join-Path 'build' 'app')
 $pagina = Get-ChildItem -LiteralPath $pasta -Filter '*.html' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $pagina) { Write-Host 'Nenhum arquivo .html do EYES WIDE nesta pasta.' -ForegroundColor Red; Read-Host 'Enter para fechar'; exit 1 }
+if (-not $pagina) { $pagina = Get-Item -LiteralPath (Join-Path $projeto 'eyes-wide-app.html') -ErrorAction SilentlyContinue }
+if (-not $pagina) { Write-Host 'Não encontrei o arquivo .html do EYES WIDE nesta pasta nem em build\app.' -ForegroundColor Red; Read-Host 'Enter para fechar'; exit 1 }
+$pasta = $pagina.DirectoryName
 $tipos = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript'; '.css' = 'text/css'; '.json' = 'application/json'; '.png' = 'image/png'; '.svg' = 'image/svg+xml'; '.ico' = 'image/x-icon' }
 $l = New-Object System.Net.HttpListener
 $l.Prefixes.Add("http://localhost:$porta/")

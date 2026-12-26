@@ -12,6 +12,10 @@
 <meta name="format-detection" content="telephone=no">
 <title>EYES WIDE</title>
 <script>
+try { if (window.EWAndroid && EWAndroid.lerEspelho) { const E = JSON.parse(EWAndroid.lerEspelho() || "{}");
+  for (const k in E) if (localStorage.getItem(k) === null) localStorage.setItem(k, E[k]); } } catch (e) {}
+</script>
+<script>
 /* ===== DADOS-TERMOMETRO-INICIO ===== */
 const DADOS = (function () {
   const pad = n => String(n).padStart(2, "0"), agora = new Date();
@@ -1921,8 +1925,26 @@ const rotMesL = k => { const [y, m] = k.split("-").map(Number); return MESES_L[m
 
 const CAT = { entrada:"entrada", saida:"saida", diario:"diario", economia:"economia", cartao:"cartao" };
 
-/* ---------- normalização das abas ---------- */
+/* ---------- velocidade: cada conta é feita uma vez só ----------
+   `S` (o que prepara() devolve) é uma fotografia dos dados e ninguém a altera depois; por isso o resultado das contas caras pode ser
+   guardado junto dela. Quem chama recebe o MESMO objeto: não altere o que estas funções devolvem.
+   A fotografia em si só é reaproveitada dentro de T.umaVez(), usado no desenho da tela: fora dele os dados podem ter mudado. */
+const GUARDADO = new WeakMap();
+function guarda(S, chave, conta){
+  let g = GUARDADO.get(S); if (!g) GUARDADO.set(S, g = new Map());
+  if (!g.has(chave)) g.set(chave, conta());
+  return g.get(chave);
+}
+let fotos = null;   // Map D → { com, sem } enquanto umaVez() está rodando
+function umaVez(f){ if (fotos) return f(); fotos = new Map(); try { return f(); } finally { fotos = null; } }
 function prepara(D){
+  if (!fotos) return fotografa(D);
+  const v = D.semEstimativas === true ? "sem" : "com"; let e = fotos.get(D); if (!e) fotos.set(D, e = {});
+  return e[v] || (e[v] = fotografa(D));
+}
+
+/* ---------- normalização das abas ---------- */
+function fotografa(D){
   const meta = D.meta || {};
   const hoje = parseData(meta.dataReferencia) || (function(){ const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); })();
   const cartoes = (D.cartoes || []).map(c => ({ nome: c.nome, fech: parseNum(c.fechamento), fechFev: parseNum(c.fechamentoFevereiro) || parseNum(c.fechamento), venc: parseNum(c.vencimento),
@@ -2069,7 +2091,8 @@ function contasPendentes(S){
 }
 
 /* ---------- números de um mês (seção 2) ---------- */
-function mesNumeros(S, k){
+function mesNumeros(S, k){ return guarda(S, "mesNumeros|" + k, () => mesNumerosConta(S, k)); }
+function mesNumerosConta(S, k){
   const L = S.lanc;
   const doMes = c => L.filter(l => l.cat === c && l.mes === k);
   const entradasL = doMes(CAT.entrada);
@@ -2161,7 +2184,8 @@ function diarioApp(S){
   const w = 1 - N / 45; return { valor: w * s + (1 - w) * obs, dias: N, janela: jan, obs, semente: s, pesoSemente: w, subiu: false };
 }
 function mediaDiariaApp(S){ return diarioApp(S).valor; }
-function mediaDiaria(S){
+function mediaDiaria(S){ return guarda(S, "mediaDiaria", () => mediaDiariaConta(S)); }
+function mediaDiariaConta(S){
   if (S.app) return mediaDiariaApp(S);
   // média histórica = Diários dos meses fechados ÷ dias desses meses (meses sem diário entram com zero)
   const ks = mesesFechados(S).filter(k => S.lanc.some(l => l.mes === k && l.cat !== CAT.cartao));
@@ -2187,16 +2211,19 @@ function faturaDe(S, k){
     parcelas: soma(ls.filter(l => l.totalParcelas > 1), l => l.va), fixos: soma(ls.filter(l => fixoDoLanc(S, l)), l => l.va), n: ls.length,
     soFixo: ls.length > 0 && ls.every(l => l.origem === ORIG_FIXO_CARTAO) };   // só fixos que o app lançou sozinho: não diz nada sobre as compras avulsas
 }
-function faturasVencidas(S){
+function faturasVencidas(S){ return guarda(S, "faturasVencidas", () => faturasVencidasConta(S)); }
+function faturasVencidasConta(S){
   const ks = [...new Set(S.lanc.filter(l => l.cat === CAT.cartao && l.venc && l.venc <= S.hoje).map(l => l.mesVenc))].sort();
   return ks.map(k => faturaDe(S, k));
 }
 /* uma fatura já vencida cujo período inteiro (do fechamento anterior em diante) aconteceu depois do início do uso do app */
-function faturaInteiraNoApp(S, c){
+function faturaInteiraNoApp(S, c){ return guarda(S, "faturaInteira|" + S.cartoes.indexOf(c), () => faturaInteiraNoAppConta(S, c)); }
+function faturaInteiraNoAppConta(S, c){
   if (c.implantado) return true;   // a última fatura foi detalhada na implantação guiada: já é uma fatura inteira
   return faturasVencidas(S).some(f => { if (f.soFixo) return false; const fe = fechamentoDaFatura(f.k, c), ant = fechamentoDaFatura(addM(f.k, -1), c); return ant >= S.app && fe <= S.hoje; });
 }
-function mediaAvulso3(S){
+function mediaAvulso3(S){ return guarda(S, "mediaAvulso3", () => mediaAvulso3Conta(S)); }
+function mediaAvulso3Conta(S){
   // modo app: só faturas cujo período inteiro aconteceu depois do início do uso (a primeira tem só parte das compras e puxaria a média para baixo)
   // a fatura detalhada na implantação guiada também vale (mesmo que ainda não tenha vencido)
   const c = S.app ? cartaoPrincipal(S) : null, ki = c && c.implantado ? mk(c.implantado) : null;
@@ -2208,7 +2235,8 @@ function mediaAvulso3(S){
 }
 function cartaoPor(S, n){ return S.cartoes.find(c => c.n === n) || cartaoPrincipal(S); }
 /* visão de um cartão só: as mesmas funções de fatura passam a enxergar apenas as compras e fixos dele */
-function porCartao(S, c){
+function porCartao(S, c){ return guarda(S, "porCartao|" + S.cartoes.indexOf(c), () => porCartaoConta(S, c)); }
+function porCartaoConta(S, c){
   return Object.assign({}, S, { cartoes: [c], pagos: S.pagos.filter(p => p.cartaoN === c.n), lanc: S.lanc.filter(l => l.cat !== CAT.cartao || l.cartaoN === c.n), fixos: S.fixos.filter(f => f.cat !== CAT.cartao || f.cartaoN === c.n) });
 }
 function cartaoPrincipal(S){ return S.cartoes[0] || { nome: "Cartão", fech: 29, fechFev: 28, venc: 8 }; }
@@ -2235,7 +2263,8 @@ function faturaAtual(S){
 }
 
 /* ---------- previsão de um mês: CERTO / APROXIMADO / ESTIMADO ---------- */
-function previsaoMes(S, k){
+function previsaoMes(S, k){ return guarda(S, "previsaoMes|" + k, () => previsaoMesConta(S, k)); }
+function previsaoMesConta(S, k){
   const it = { entrada: [], saida: [], cartao: [], diario: [], economia: [] };
   const add = (cat, tipo, desc, valor, nota, extra) => it[cat].push(Object.assign({ tipo, desc, valor: r2(valor), nota: nota || "" }, extra || {}));
   const usados = new Set();
@@ -2395,23 +2424,26 @@ function ancoraSaldo(S){
    do onboarding/implantação) já está dentro do saldo informado. Sem ateId (planilha), o dia da âncora é fechado. */
 const RECONS = ["onboarding", "implantacao", "ajuste", ORIG_FIXO_CARTAO];
 const depoisDaAncora = (anc, l) => anc.ateId != null && (+l.id || 0) > anc.ateId && !RECONS.includes(l.origem);
-function saldoEm(S, anc, d){
-  let s = anc.real;
-  let depois = false;
-  const aplica = (dl, f) => {
-    const mesmo = +dl === +anc.data;
-    if (d >= anc.data) { if ((dl > anc.data || (mesmo && depois)) && dl <= d) s += f; }
-    else { if (dl > d && dl <= anc.data && !(mesmo && depois)) s -= f; }
-  };
+function saldoEm(S, anc, d){ return guarda(S, "saldoEm|" + S.conc.indexOf(anc) + "|" + (+d), () => saldoEmConta(S, anc, d)); }
+/* tudo que mexeu na conta até hoje, na ordem dos lançamentos: [quando, valor, registrado depois do saldo informado no mesmo dia] */
+function movimentosConta(S, anc){ return guarda(S, "movimentos|" + S.conc.indexOf(anc), () => {
+  const movs = [];
   S.lanc.forEach(l => {
     const dl = dataConta(l); if (!dl || dl > S.hoje) return;
-    depois = depoisDaAncora(anc, l);
+    const depois = depoisDaAncora(anc, l);
     /* modo app: o "dia a dia antes do app" é um valor só, mas aconteceu ao longo dos dias do mês: espalha do dia 1 até a data dele */
     if (S.app && l.origem === "onboarding" && l.cat === CAT.diario) { const n = dl.getDate();
-      for (let i = 1; i <= n; i++) aplica(new Date(dl.getFullYear(), dl.getMonth(), i), fluxoConta(l) / n); return; }
-    aplica(dl, fluxoConta(l) + (l.abat || 0));
+      for (let i = 1; i <= n; i++) movs.push([+new Date(dl.getFullYear(), dl.getMonth(), i), fluxoConta(l) / n, depois]); return; }
+    movs.push([+dl, fluxoConta(l) + (l.abat || 0), depois]);
   });
-  S.pagos.forEach(p => { depois = anc.ateId != null && p.id > anc.ateId && !p.noSaldo; aplica(p.data, -p.valor); });
+  S.pagos.forEach(p => movs.push([+p.data, -p.valor, anc.ateId != null && p.id > anc.ateId && !p.noSaldo]));
+  return movs;
+}); }
+function saldoEmConta(S, anc, d){
+  const a = +anc.data, ate = +d, movs = movimentosConta(S, anc);
+  let s = anc.real;
+  if (ate >= a) movs.forEach(([t, f, depois]) => { if ((t > a || (t === a && depois)) && t <= ate) s += f; });
+  else movs.forEach(([t, f, depois]) => { if (t > ate && t <= a && !(t === a && depois)) s -= f; });
   return r2(s);
 }
 function saldoConta(S){ const a = ancoraSaldo(S); return a ? { base: a, valor: saldoEm(S, a, S.hoje) } : null; }
@@ -2668,7 +2700,7 @@ function calcular(D){
     reservaInicial, ecoTotal, reservaAcumulada: r2(reservaInicial + ecoTotal), ultimasCompras, verif: verificacoes(S) };
 }
 
-return { diarioInfo: D => { const S = prepara(D); return S.app ? diarioApp(S) : null; }, previsaoDe: (D, k) => previsaoMes(prepara(D), k), mesItensDe: (D, k) => mesItens(prepara(D), k), soLancados, contasPendentesDe: D => contasPendentes(prepara(D)), vinculoIds: D => prepara(D).lanc.filter(l => l.fixo).map(l => [l.id, l.fixo.id]), vinculoFixos: D => { const S = prepara(D); return S.lanc.map(l => [l.id, (fixoDoLanc(S, l) || {}).desc || null]); }, calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
+return { umaVez, diarioInfo: D => { const S = prepara(D); return S.app ? diarioApp(S) : null; }, previsaoDe: (D, k) => previsaoMes(prepara(D), k), mesItensDe: (D, k) => mesItens(prepara(D), k), soLancados, contasPendentesDe: D => contasPendentes(prepara(D)), vinculoIds: D => prepara(D).lanc.filter(l => l.fixo).map(l => [l.id, l.fixo.id]), vinculoFixos: D => { const S = prepara(D); return S.lanc.map(l => [l.id, (fixoDoLanc(S, l) || {}).desc || null]); }, calcular, simular, parseNum, parseData, mk, addM, fmt, fmtD, fmtP, rotMes, rotMesL, diasNoMes, vencimentoDe, FAIXA_MIN, FAIXA_MAX, ALERTA_ATENCAO, ALERTA_CRITICO };
 })();
 
 /* ============================================================
@@ -4012,13 +4044,12 @@ function pills(){
 }
 new MutationObserver(() => { cancelAnimationFrame(UI.rafPill); UI.rafPill = requestAnimationFrame(pills); }).observe(document.querySelector("main"), { childList: true, subtree: true });
 addEventListener("resize", () => { document.querySelectorAll(".seg-pill").forEach(p => delete p.dataset.pos); pills(); });
-function render(D){
+function render(D){ T.umaVez(() => desenha(D)); if (window.EW_APP) window.EW_APP.depois(); mostra(UI.tab); }
+function desenha(D){
   D0 = D; D.semEstimativas = !UI.estim; R = T.calcular(D); PB = projSaldos(D);
   renderTopo(); renderResumo(); renderSaldos(); renderTotais(); renderSim(); renderCartao(); renderMais(); renderEstim(); renderPerformance(); renderEconomias(); renderMov(); renderSobre();
   $("rodape").textContent = "Fonte: " + (R.S.meta.planilha || "planilha") + " · lido em " + (R.S.meta.geradoEm || "—") + (R.S.meta.observacao ? " · " + R.S.meta.observacao : "") + " · somente leitura";
   UI.carregadoEm = Date.now();
-  if (window.EW_APP) window.EW_APP.depois();
-  mostra(UI.tab);
 }
 const GAS = typeof google !== "undefined" && google.script && google.script.run;
 function atualizar(){
@@ -4057,7 +4088,7 @@ $("tema-sw").addEventListener("click", () => {
 });
 /* ganchos para o módulo do app (versão sem planilha); na versão da planilha ninguém usa */
 window.EW = { render: d => render(d), mostra: t => mostra(t), pills: () => pills(), gastosPorCat: (de, ate) => gastosPorCat(de, ate), get D() { return D0; }, get R() { return R; }, UI, esc, fmt, fmtD, ic };
-render(DADOS);
+if (DADOS.meta.origem === "app") D0 = DADOS; else render(DADOS);   // no app, quem faz o primeiro desenho é o app.js
 })();
 if (typeof module !== "undefined") module.exports = T;
 </script>
@@ -4091,8 +4122,8 @@ const fmtIn = v => (+v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2,
 let D = DADOS;
 const hoje = () => T.parseData(D.meta.dataReferencia) || new Date();
 let P = {}; try { P = JSON.parse(localStorage.getItem(KP)) || {}; } catch (e) { P = {}; }
-/* app instalado: Android (EWAndroid) ou iPhone (EWNativo). No iPhone, cada gravação também vai para um arquivo do app,
-   porque o iOS pode limpar o armazenamento do navegador interno; o app devolve os dados se isso acontecer */
+/* app instalado: Android (EWAndroid) ou iPhone (EWNativo). Cada gravação também vai para um arquivo do app,
+   porque o armazenamento do navegador interno pode ser perdido; os dados voltam sozinhos se isso acontecer */
 const NAT = window.EWAndroid || window.EWNativo || null;
 const espelho = (k, v) => { try { if (NAT && NAT.espelho) NAT.espelho(k, v); } catch (e) {} };
 const salvaP = () => { try { const t = JSON.stringify(P); localStorage.setItem(KP, t); espelho(KP, t); } catch (e) {} };
@@ -5484,22 +5515,9 @@ window.EW_APP = {
         <button class="mi" data-ewm="zerar" style="color:var(--crit)">${ic('<path d="M5 7h14M10 11v6M14 11v6M7 7l1 13h8l1-13M9 7V4h6v3"/>')}Apagar todos os dados<span class="chev">›</span></button>`);
     }
     sobreApp();
-    const sb = null;
-    if (sb) { const c = sb.querySelector(".card");
-      if (c) c.innerHTML = `<div class="kv"><span class="k">Onde ficam os dados</span><span class="num">só neste aparelho</span></div>
-        <div class="kv"><span class="k">Começou a usar em</span><span class="num">${esc(D.config.inicioApp || "—")}</span></div>
-        <div class="kv"><span class="k">Lançamentos</span><span class="num">${D.lancamentos.length}</span></div>
-        <div class="kv"><span class="k">Última alteração</span><span class="num">${(() => { const a = D.meta.atualizadoEm ? new Date(D.meta.atualizadoEm) : T.parseData(D.config.inicioApp || ""); return a && !isNaN(a) ? br(a) : "—"; })()}</span></div>
-        <div class="kv"><span class="k">Último backup</span><span class="num">${P.ultimoBackup ? br(new Date(P.ultimoBackup)) : "nunca"}</span></div>`;
-      sb.innerHTML = sb.innerHTML.replace("Este painel só lê a planilha. Simulações ficam neste aparelho e não são enviadas a lugar nenhum.", "Tudo fica neste aparelho: nada é enviado a lugar nenhum. Faça backup em Mais para não perder seus dados ao trocar de celular."); }
     /* UI v2 (D1, D9): slogan em português; datas e proveniência saem do cabeçalho e ficam só em Mais › Sobre */
     const hs = $("hd-sub"); if (hs) hs.textContent = "";
     /* tema claro/escuro: sai do cabeçalho e vira um item do Mais (a chave original continua fazendo o trabalho) */
-    if (false && menu && !menu.querySelector("#ew-tema")) {
-      menu.insertAdjacentHTML("afterbegin", `<div class="mi ew-tema-l"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg>Modo escuro
-        <button type="button" class="sw" id="ew-tema" role="switch" aria-label="Modo escuro"><span></span></button></div>`);
-      $("ew-tema").addEventListener("click", () => { $("tema-sw").click(); temaEstado(); });
-    }
     temaEstado();
     /* aba Cartão: enquanto houver cartão sem a última fatura detalhada, sugere a implantação guiada */
     const tc = $("tab-cartao"), pend = D.cartoes.filter(c => !c.implantadoEm);
@@ -5521,7 +5539,8 @@ document.addEventListener("click", ev => {
 });
 botaoMais();
 if (sincroniza()) grava(true);
-EW_APP.depois();
+/* quem já usava o app antes da segunda cópia existir: ela nasce na primeira abertura, sem esperar um lançamento */
+[K, KP].forEach(k => { const t = localStorage.getItem(k); if (t && !(k === K && D.meta.danificado)) espelho(k, t); });
 EW.render(D);
 if (D.meta.danificado) telaDanificado(); else if (!D.config || !D.config.inicioApp) abreOnboarding(false);
 /* aberto como arquivo (duplo clique): o Chrome não garante guardar os dados entre aberturas; avisa sempre, sem bloquear */

@@ -1,14 +1,20 @@
 package com.eyeswide.app;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.AtomicFile;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsResult;
 import android.webkit.ValueCallback;
@@ -18,10 +24,17 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
 
 import androidx.webkit.WebViewAssetLoader;
 
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
@@ -35,6 +48,7 @@ public class MainActivity extends Activity {
     private static final int PEDE_ARQUIVO = 1, SALVA_BACKUP = 2;
 
     private WebView web;
+    private FrameLayout moldura;   // a cor dela aparece atrás das barras do sistema
     private ValueCallback<Uri[]> escolhaPendente;
     private String backupPendente;
 
@@ -43,7 +57,11 @@ public class MainActivity extends Activity {
         super.onCreate(salvo);
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#0C0D10"));
-        setContentView(web);
+        moldura = new FrameLayout(this);
+        moldura.setBackgroundColor(Color.parseColor("#0C0D10"));
+        moldura.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(moldura);
+        respeitaBarras();
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -103,6 +121,34 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new Ponte(), "EWAndroid");
         web.loadUrl(INICIO);
+
+        // Android 13+: com a API 36 o sistema não chama mais onBackPressed; o voltar chega por aqui
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::voltar);
+    }
+
+    /**
+     * Do Android 15 em diante o app ocupa a tela inteira, inclusive atrás das barras e do teclado.
+     * A moldura devolve esse espaço para a página não ficar coberta. Antes do Android 11 o sistema já faz isso.
+     */
+    private void respeitaBarras() {
+        if (Build.VERSION.SDK_INT < 30) return;
+        getWindow().setDecorFitsSystemWindows(false);
+        moldura.setOnApplyWindowInsetsListener((v, i) -> {
+            Insets b = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(b.left, b.top, b.right, b.bottom);
+            return WindowInsets.CONSUMED;
+        });
+    }
+
+    /**
+     * Segunda cópia dos dados, em arquivos do próprio app (um por chave), como o iPhone já tem.
+     * Se o armazenamento do navegador interno for perdido, o HTML lê daqui ao abrir. Sai junto se o app for desinstalado.
+     */
+    private File arquivoEspelho(String chave) {
+        if (chave == null || !chave.matches("[A-Za-z0-9_-][A-Za-z0-9._-]{0,80}")) return null;
+        File pasta = new File(getFilesDir(), "espelho");
+        return pasta.isDirectory() || pasta.mkdirs() ? new File(pasta, chave) : null;
     }
 
     /** O que o HTML pode pedir ao Android. */
@@ -118,6 +164,27 @@ public class MainActivity extends Activity {
                 try { startActivityForResult(i, SALVA_BACKUP); }
                 catch (Exception e) { backupPendente = null; Toast.makeText(MainActivity.this, "Não foi possível abrir o seletor de arquivos.", Toast.LENGTH_LONG).show(); }
             });
+        }
+        @JavascriptInterface
+        public synchronized void espelho(String chave, String valor) {
+            File f = arquivoEspelho(chave);
+            if (f == null) return;
+            AtomicFile a = new AtomicFile(f);   // ou grava tudo, ou fica como estava
+            if (valor == null) { a.delete(); return; }
+            FileOutputStream o = null;
+            try { o = a.startWrite(); o.write(valor.getBytes(StandardCharsets.UTF_8)); a.finishWrite(o); }
+            catch (IOException e) { if (o != null) a.failWrite(o); }
+        }
+        /** Tudo o que está na segunda cópia, em JSON: {"chave": "texto"}. */
+        @JavascriptInterface
+        public synchronized String lerEspelho() {
+            JSONObject tudo = new JSONObject();
+            File[] fs = new File(getFilesDir(), "espelho").listFiles();
+            if (fs != null) for (File f : fs) {
+                if (f.getName().endsWith(".new") || f.getName().endsWith(".bak")) continue;   // sobra de gravação interrompida
+                try { tudo.put(f.getName(), new String(new AtomicFile(f).readFully(), StandardCharsets.UTF_8)); } catch (Exception e) { }
+            }
+            return tudo.toString();
         }
         @JavascriptInterface
         public void tema(boolean escuro) {
@@ -137,6 +204,13 @@ public class MainActivity extends Activity {
         w.setStatusBarColor(cor);
         w.setNavigationBarColor(cor);
         web.setBackgroundColor(cor);
+        moldura.setBackgroundColor(cor);
+        if (Build.VERSION.SDK_INT >= 30) {
+            int claras = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            WindowInsetsController c = w.getInsetsController();
+            if (c != null) c.setSystemBarsAppearance(escuro ? 0 : claras, claras);
+            return;
+        }
         View d = w.getDecorView();
         int f = d.getSystemUiVisibility();
         f = escuro ? (f & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) : (f | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
@@ -165,12 +239,15 @@ public class MainActivity extends Activity {
     }
 
     /** Botão voltar: o app fecha o que estiver aberto; só sai quando já está no Resumo. */
-    @Override
-    public void onBackPressed() {
+    private void voltar() {
         web.evaluateJavascript("(window.EW_APP && EW_APP.voltar) ? EW_APP.voltar() : false", v -> {
-            if (!"true".equals(v)) MainActivity.super.onBackPressed();
+            if (!"true".equals(v)) moveTaskToBack(true);
         });
     }
+    /** Só até o Android 12; do 13 em diante vale o registro feito no onCreate. */
+    @SuppressLint("GestureBackNavigation")
+    @Override
+    public void onBackPressed() { voltar(); }
 
     @Override
     protected void onDestroy() { if (web != null) { web.destroy(); } super.onDestroy(); }

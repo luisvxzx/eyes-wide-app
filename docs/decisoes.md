@@ -72,3 +72,12 @@ Pedido do dono do projeto (um amigo pagou a fatura antes do vencimento e não ti
 - **Pagou mais do que está lançado:** sai da conta o valor pago; a compra esquecida, quando lançada, entra já paga.
 - **Saldo já corrigido na mão:** se o último saldo foi informado no mesmo dia, a folha pergunta se ele já desconta o pagamento (`noSaldo`). Informado depois, já conta.
 - **Desfazer** fica na linha do pagamento, na aba Cartão, inclusive nas últimas faturas.
+
+## Velocidade, segunda cópia no Android, API 36 e testes no GitHub (26/12/2026)
+Pedido do dono do projeto ("pode aplicar todas as pendentes"). Escolhas de implementação:
+- **Velocidade:** cada conta cara é feita uma vez por fotografia dos dados (`guarda`) e o desenho inteiro usa a mesma fotografia (`T.umaVez`). Nenhum número muda. Quem chama essas funções não pode alterar o que elas devolvem. Fora do desenho a fotografia é sempre refeita, então dado alterado nunca aparece velho.
+- **Abertura:** a tela era montada duas vezes; agora é uma.
+- **Abas escondidas continuam sendo desenhadas junto:** depois das mudanças acima o ganho de adiar seria pequeno, com risco de aba desatualizada.
+- **Segunda cópia no Android:** arquivos do próprio app (`files/espelho`), gravados a cada alteração. Protege contra a perda do armazenamento do navegador interno. Não protege contra desinstalar ou perder o aparelho: para isso continua valendo o backup em Mais. O backup automático do Google segue desligado (os dados ficam só no aparelho).
+- **API 36:** o app passa a ocupar a tela inteira e a casca reserva o espaço das barras e do teclado; o voltar usa o registro novo do sistema (Android 13+).
+- **`build/_legado` removida** (rascunhos antigos sem uso; continuam no histórico do git).
