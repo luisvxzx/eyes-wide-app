@@ -27,8 +27,8 @@ const fmtIn = v => (+v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2,
 let D = DADOS;
 const hoje = () => T.parseData(D.meta.dataReferencia) || new Date();
 let P = {}; try { P = JSON.parse(localStorage.getItem(KP)) || {}; } catch (e) { P = {}; }
-/* app instalado: Android (EWAndroid) ou iPhone (EWNativo). No iPhone, cada gravação também vai para um arquivo do app,
-   porque o iOS pode limpar o armazenamento do navegador interno; o app devolve os dados se isso acontecer */
+/* app instalado: Android (EWAndroid) ou iPhone (EWNativo). Cada gravação também vai para um arquivo do app,
+   porque o armazenamento do navegador interno pode ser perdido; os dados voltam sozinhos se isso acontecer */
 const NAT = window.EWAndroid || window.EWNativo || null;
 const espelho = (k, v) => { try { if (NAT && NAT.espelho) NAT.espelho(k, v); } catch (e) {} };
 const salvaP = () => { try { const t = JSON.stringify(P); localStorage.setItem(KP, t); espelho(KP, t); } catch (e) {} };
@@ -1420,22 +1420,9 @@ window.EW_APP = {
         <button class="mi" data-ewm="zerar" style="color:var(--crit)">${ic('<path d="M5 7h14M10 11v6M14 11v6M7 7l1 13h8l1-13M9 7V4h6v3"/>')}Apagar todos os dados<span class="chev">›</span></button>`);
     }
     sobreApp();
-    const sb = null;
-    if (sb) { const c = sb.querySelector(".card");
-      if (c) c.innerHTML = `<div class="kv"><span class="k">Onde ficam os dados</span><span class="num">só neste aparelho</span></div>
-        <div class="kv"><span class="k">Começou a usar em</span><span class="num">${esc(D.config.inicioApp || "—")}</span></div>
-        <div class="kv"><span class="k">Lançamentos</span><span class="num">${D.lancamentos.length}</span></div>
-        <div class="kv"><span class="k">Última alteração</span><span class="num">${(() => { const a = D.meta.atualizadoEm ? new Date(D.meta.atualizadoEm) : T.parseData(D.config.inicioApp || ""); return a && !isNaN(a) ? br(a) : "—"; })()}</span></div>
-        <div class="kv"><span class="k">Último backup</span><span class="num">${P.ultimoBackup ? br(new Date(P.ultimoBackup)) : "nunca"}</span></div>`;
-      sb.innerHTML = sb.innerHTML.replace("Este painel só lê a planilha. Simulações ficam neste aparelho e não são enviadas a lugar nenhum.", "Tudo fica neste aparelho: nada é enviado a lugar nenhum. Faça backup em Mais para não perder seus dados ao trocar de celular."); }
     /* UI v2 (D1, D9): slogan em português; datas e proveniência saem do cabeçalho e ficam só em Mais › Sobre */
     const hs = $("hd-sub"); if (hs) hs.textContent = "";
     /* tema claro/escuro: sai do cabeçalho e vira um item do Mais (a chave original continua fazendo o trabalho) */
-    if (false && menu && !menu.querySelector("#ew-tema")) {
-      menu.insertAdjacentHTML("afterbegin", `<div class="mi ew-tema-l"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg>Modo escuro
-        <button type="button" class="sw" id="ew-tema" role="switch" aria-label="Modo escuro"><span></span></button></div>`);
-      $("ew-tema").addEventListener("click", () => { $("tema-sw").click(); temaEstado(); });
-    }
     temaEstado();
     /* aba Cartão: enquanto houver cartão sem a última fatura detalhada, sugere a implantação guiada */
     const tc = $("tab-cartao"), pend = D.cartoes.filter(c => !c.implantadoEm);
@@ -1457,7 +1444,8 @@ document.addEventListener("click", ev => {
 });
 botaoMais();
 if (sincroniza()) grava(true);
-EW_APP.depois();
+/* quem já usava o app antes da segunda cópia existir: ela nasce na primeira abertura, sem esperar um lançamento */
+[K, KP].forEach(k => { const t = localStorage.getItem(k); if (t && !(k === K && D.meta.danificado)) espelho(k, t); });
 EW.render(D);
 if (D.meta.danificado) telaDanificado(); else if (!D.config || !D.config.inicioApp) abreOnboarding(false);
 /* aberto como arquivo (duplo clique): o Chrome não garante guardar os dados entre aberturas; avisa sempre, sem bloquear */

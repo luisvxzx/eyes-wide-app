@@ -4,7 +4,7 @@ Rode depois de **qualquer** alteração no painel, a partir da raiz do projeto:
 
     python3 testes/rodar.py painel-termometro.html
 
-Saída esperada: `188/188 testes passaram`. Capturas de cada aba ficam em `saida/` para você conferir o visual.
+Saída esperada: `190/190 testes passaram`. Capturas de cada aba ficam em `saida/` para você conferir o visual.
 O teste procura o `Codigo.gs` na mesma pasta do painel.
 
 ## O que os testes travam
@@ -39,6 +39,10 @@ Regrava o golden. Só faça isso depois de conferir que o número novo está cer
 ## Rodar só alguns testes (para depurar)
     python3 testes/rodar.py painel-termometro.html "--so=Colocar em dia|categorias"
 Roda só os testes cujo nome contém um dos trechos (separados por `|`). A entrega roda sempre a suíte inteira.
+
+## Em partes, ao mesmo tempo
+    python3 testes/rodar.py painel-termometro.html --parte=1/5
+Roda uma de 5 partes; as 5 juntas cobrem a suíte inteira. O GitHub faz isso sozinho a cada mudança (`.github/workflows/testes.yml`), confere se os arquivos gerados estão em dia, compila o Android e o iPhone e abre o app num emulador (`testes/android.py`).
 
 ## Requisitos
     pip install playwright

@@ -93,11 +93,20 @@ CONTRASTE_JS = """([raiz, minimo]) => {
     if (r < minimo) out.push(n.textContent.trim().slice(0, 30) + " (" + r.toFixed(2) + ":1)"); }
   return [...new Set(out)];
 }"""
-RES = []
+PARTE = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--parte=")), "")   # "2/5": divide a suíte em partes que rodam ao mesmo tempo
+RES = []; VISTOS = {}
+def da_vez(nome):
+    """Parte 1 = tudo que não é do app (roda em sequência); as outras dividem os testes do app em rodízio. Juntas, cobrem a suíte inteira."""
+    if not PARTE: return True
+    p, n = map(int, PARTE.split("/"))
+    if n == 1: return True
+    if not nome.startswith("app"): return p == 1
+    i = VISTOS.setdefault(nome, len(VISTOS)); return p == 2 + i % (n - 1)
 def teste(nome):
     def deco(f):
         def run(*a):
             if SO and not any(s in nome for s in SO.split("|")): return
+            if not da_vez(nome): return
             try: f(*a); RES.append((True, nome, "")); print("  ✓", nome)
             except AssertionError as e: RES.append((False, nome, str(e))); print("  ✗", nome, "→", e)
             except Exception as e: RES.append((False, nome, repr(e))); print("  ✗", nome, "→ ERRO", repr(e)); traceback.print_exc()
@@ -2676,6 +2685,28 @@ def main():
             paga(q); igual((SALDO(q), FIM_MES(q)), (4700, 3700), "só a fatura do Inter foi paga")
             edita(q, "cartoes", "cartoes.1.nome", "Banco Inter"); igual((SALDO(q), FIM_MES(q)), (4700, 3700)); igual(AD(q)["pagamentosFatura"][0]["cartao"], "Banco Inter")
             q.reload(); q.wait_for_timeout(400); igual(SALDO(q), 4700); vai_para(q, "30/11/2026"); igual(SALDO(q), 3700); assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app instalado (Android): segunda cópia dos dados em arquivo; nasce na primeira abertura, devolve o que o aparelho perdeu e some no 'apagar tudo'")
+        def _():
+            java = (AQUI.parent / "android/app/src/main/java/com/eyeswide/app/MainActivity.java").read_text(encoding="utf-8")
+            for m in ("void espelho(String chave, String valor)", "String lerEspelho()"): assert m in java, m
+            PONTE = "window.EWAndroid = { salvarBackup() {}, tema() {}, espelho: (k, v) => { const a = JSON.parse(sessionStorage.getItem('__esp') || '{}'); if (v === null) delete a[k]; else a[k] = v; sessionStorage.setItem('__esp', JSON.stringify(a)); }, lerEspelho: () => sessionStorage.getItem('__esp') || '{}' };"
+            q = abre(APP_URL, ctx=app_ctx("05/11/2026")); q.evaluate("d => localStorage.setItem('eyeswide.dados.v1', d)", json.dumps(dados_pag())); q.context.add_init_script(PONTE); q.reload(); q.wait_for_timeout(2600)
+            esp = lambda: json.loads(q.evaluate("() => EWAndroid.lerEspelho()"))
+            igual(json.loads(esp()["eyeswide.dados.v1"])["lancamentos"], AD(q)["lancamentos"], "quem já usava o app ganha a cópia ao abrir")
+            lancar(q, "25", "debito", "Padaria"); assert "Padaria" in esp()["eyeswide.dados.v1"]
+            q.evaluate("() => localStorage.removeItem('eyeswide.dados.v1')"); q.reload(); q.wait_for_timeout(2600)
+            igual(q.locator("#ew-ob").count(), 0, "voltou sem onboarding"); assert any(l["descricao"] == "Padaria" for l in AD(q)["lancamentos"])
+            q.on("dialog", lambda dg: dg.accept()); abre_mais(q)
+            with q.expect_navigation(): q.tap('#tab-mais [data-ewm="zerar"]')
+            q.wait_for_timeout(300); assert "Padaria" not in json.dumps(esp()), "apagar tudo não pode trazer os dados de volta"; assert not q.erros, q.erros[:3]; q.context.close()
+        _()
+        @teste("app: as contas guardadas para dar velocidade nunca ficam velhas (dado alterado aparece na hora; desenhar de novo dá o mesmo resultado)")
+        def _():
+            q = abre_com(dados_pag(), "05/11/2026"); igual(q.evaluate("""() => { const D = EW_TESTE.D, s = () => T.simular(D, [], { meses: 1 }).saldoHoje, main = () => document.querySelector('main').innerHTML, r = [];
+              const a = s(); D.conciliacoes[0].valorReal += 100; r.push(s() - a, T.umaVez(s) - a); D.conciliacoes[0].valorReal -= 100; r.push(s() - a);
+              EW.render(D); const h = main(); EW.render(D); r.push(main() === h);
+              try { T.umaVez(() => { throw 1; }); } catch (e) {} D.conciliacoes[0].valorReal += 7; r.push(s() - a); return r; }"""), [100, 100, 0, True, 7]); q.context.close()
         _()
         nav.close()
 
