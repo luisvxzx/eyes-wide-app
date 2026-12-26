@@ -8,7 +8,7 @@ Instala, abre e verifica: a página não fica atrás das barras do sistema; o vo
 segunda cópia quando o armazenamento do navegador interno se perde. APAGA os dados do EYES WIDE do aparelho em que rodar.
 Requer: pip install websocket-client
 """
-import json, subprocess, sys, time, urllib.request
+import json, re, subprocess, sys, time, urllib.request
 from pathlib import Path
 import websocket
 
@@ -72,14 +72,29 @@ adb("shell", "pm", "grant", PACOTE, "android.permission.POST_NOTIFICATIONS")
 js("""EWAndroid.lembretes(JSON.stringify([{ titulo: 'Vence amanhã', texto: 'Aluguel de teste', quando: (d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 19))(new Date(Date.now() + 5000)) }]))""")
 espera(lambda: "Aluguel de teste" in adb("shell", "dumpsys", "notification", "--noredact"), "o lembrete não apareceu", 150); ok(True, "lembrete aparece na hora marcada")
 
-textos = lambda: (adb("shell", "uiautomator", "dump", "/sdcard/t.xml"), adb("shell", "cat", "/sdcard/t.xml"))[1]
-def senha(): time.sleep(3); adb("shell", "input", "text", "1234"); adb("shell", "input", "keyevent", "ENTER"); time.sleep(3)
+# apaga antes: quando a leitura da tela falha, o uiautomator não avisa e o arquivo antigo pareceria a tela de agora
+textos = lambda: (adb("shell", "rm", "-f", "/sdcard/t.xml"), adb("shell", "uiautomator", "dump", "/sdcard/t.xml"), adb("shell", "cat", "/sdcard/t.xml"))[2]
+def visivel(): return " | ".join(t for t in re.findall(r' text="([^"]+)"', textos()))
+def espera_tela(f, msg):
+    """Como espera(), mas diz no registro o que estava na tela: as imagens nem sempre estão à mão."""
+    visto = []
+    for _ in range(15):
+        try:
+            visto.append(visivel())
+            if f(visto[-1]): return
+        except Exception as e: visto.append(repr(e))
+        time.sleep(1)
+    tela("falha"); sys.exit(f"FALHOU: {msg}\n  app na frente: {na_frente()}\n  na tela: " + "\n  depois: ".join(dict.fromkeys(visto)))
+def senha():
+    espera_tela(lambda t: "Confirme que é você" in t, "o pedido de senha não apareceu")
+    adb("shell", "input", "text", "1234"); adb("shell", "input", "keyevent", "ENTER")
 ok(js("EWAndroid.travaLigada()") is False, "a trava nasce desligada"); adb("shell", "locksettings", "set-pin", "1234")
 try:
     js("EWAndroid.trava(true)"); senha(); espera(lambda: js("EWAndroid.travaLigada()"), "a senha do celular não ligou a trava", 20); ok(True, "ligar a trava pede a senha do celular")
-    adb("shell", "am", "force-stop", PACOTE); abre(); time.sleep(3); tela("trancado"); adb("shell", "input", "keyevent", "BACK"); time.sleep(2)
+    adb("shell", "am", "force-stop", PACOTE); abre(); espera_tela(lambda t: "Confirme que é você" in t, "abrir trancado não pediu a senha"); tela("trancado"); adb("shell", "input", "keyevent", "BACK")
+    espera_tela(lambda t: "Toque para desbloquear" in t, "cancelar a senha não deixou o app trancado")
     ok("Toque para desbloquear" in textos() and "Padaria" not in textos(), "reaberto, o app fica trancado e a página não aparece")
-    adb("shell", "input", "tap", str(larg // 2), str(alt // 2)); senha(); tela("destrancado")
-    ok("Toque para desbloquear" not in textos() and na_frente(), "a senha destranca")
+    adb("shell", "input", "tap", str(larg // 2), str(alt // 2)); senha()
+    espera_tela(lambda t: "Toque para desbloquear" not in t and "Confirme que é você" not in t and na_frente(), "a senha não destrancou"); tela("destrancado"); ok(js("document.visibilityState") == "visible", "a senha destranca")
 finally: adb("shell", "locksettings", "clear", "--old", "1234")
 print("Android conferido.")
