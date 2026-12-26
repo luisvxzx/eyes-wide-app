@@ -2873,6 +2873,13 @@ function prepara(D){
     l.vencRegra = noMes(v1.getFullYear(), v1.getMonth() + p - 1, c.venc);
     if (!l.venc) { l.venc = l.vencRegra; l.mesVenc = mk(l.venc); l.vencCalc = true; }
   });
+  // modo app: pagamentos de fatura apontados antes do vencimento. O que foi pago sai da conta na data do pagamento;
+  // `abat` é a parte de cada compra já coberta por eles, que não sai de novo no vencimento.
+  const pagos = (D.pagamentosFatura || []).map(p => ({ id: p.id, cartaoN: qualCartao(p.cartao)[0], k: p.mes, data: parseData(p.data), valor: parseNum(p.valor), noSaldo: !!p.noSaldo }))
+    .filter(p => p.data && p.data <= hoje && p.valor > 0).sort((a, b) => a.data - b.data || a.id - b.id);
+  const cobre = new Map(); pagos.forEach(p => { const g = p.cartaoN + "|" + p.k; cobre.set(g, r2((cobre.get(g) || 0) + p.valor)); });
+  if (cobre.size) lanc.forEach(l => { const g = l.cartaoN + "|" + l.mesVenc, resta = l.cat === CAT.cartao && l.va > 0 ? cobre.get(g) || 0 : 0;
+    if (resta > 0) { l.abat = Math.min(resta, l.va); cobre.set(g, r2(resta - l.abat)); } });
   // meta de economia e faixa ideal: vêm da aba Configuracoes (se existir); padrão do método = 20% e 20–30%
   const cfg = D.config || {}, pc = v => { v = parseNum(String(v == null ? "" : v).replace("%", "")); return v > 0 && v < 1 ? v : (v >= 1 && v < 100 ? v / 100 : null); };
   const semMeta = !!cfg.semMeta;   // modo app: a pessoa escolheu não ter meta de economia agora
@@ -2881,7 +2888,7 @@ function prepara(D){
   const app = cfg.inicioApp ? parseData(cfg.inicioApp) : null, diarioSemente = (parseNum(cfg.diarioMensal) || 0) / 30;
   const semEstim = D.semEstimativas === true;   // chave global (Mais › Inclusão de estimativas): desligada = só fixo e lançado
   const dispensadas = new Set(D.contasDispensadas || []);   // modo app: contas de meses anteriores que a pessoa dispensou ("id do fixo|mês")
-  return { meta, hoje, cartoes, fixos, lanc, conc, dispensadas, metaEcon, faixaMax, app, diarioSemente, semMeta, semEstim };
+  return { meta, hoje, cartoes, fixos, lanc, conc, pagos, dispensadas, metaEcon, faixaMax, app, diarioSemente, semMeta, semEstim };
 }
 
 /* ---------- regras do cartão ---------- */
@@ -3078,10 +3085,13 @@ function mediaDiaria(S){
 
 /* ---------- faturas ---------- */
 function eAvulso(S, l){ return l.cat === CAT.cartao && !(l.totalParcelas > 1) && !fixoDoLanc(S, l); }
+/* pagamentos antecipados da fatura que vence em k (de um cartão, ou de todos os que a visão enxerga) */
+const pagosDe = (S, k, c) => S.pagos.filter(p => p.k === k && (!c || p.cartaoN === c.n));
+const totalPago = (S, k, c) => soma(pagosDe(S, k, c), p => p.valor);
 const ORIG_FIXO_CARTAO = "fixo cartao";   // fixo de cartão que o próprio app lançou no vencimento da fatura
 function faturaDe(S, k){
   const ls = S.lanc.filter(l => l.cat === CAT.cartao && l.mesVenc === k);
-  return { k, total: soma(ls, l => l.va), avulso: soma(ls.filter(l => eAvulso(S, l)), l => l.va),
+  return { k, pagos: pagosDe(S, k), total: soma(ls, l => l.va), avulso: soma(ls.filter(l => eAvulso(S, l)), l => l.va),
     parcelas: soma(ls.filter(l => l.totalParcelas > 1), l => l.va), fixos: soma(ls.filter(l => fixoDoLanc(S, l)), l => l.va), n: ls.length,
     soFixo: ls.length > 0 && ls.every(l => l.origem === ORIG_FIXO_CARTAO) };   // só fixos que o app lançou sozinho: não diz nada sobre as compras avulsas
 }
@@ -3107,7 +3117,7 @@ function mediaAvulso3(S){
 function cartaoPor(S, n){ return S.cartoes.find(c => c.n === n) || cartaoPrincipal(S); }
 /* visão de um cartão só: as mesmas funções de fatura passam a enxergar apenas as compras e fixos dele */
 function porCartao(S, c){
-  return Object.assign({}, S, { cartoes: [c], lanc: S.lanc.filter(l => l.cat !== CAT.cartao || l.cartaoN === c.n), fixos: S.fixos.filter(f => f.cat !== CAT.cartao || f.cartaoN === c.n) });
+  return Object.assign({}, S, { cartoes: [c], pagos: S.pagos.filter(p => p.cartaoN === c.n), lanc: S.lanc.filter(l => l.cat !== CAT.cartao || l.cartaoN === c.n), fixos: S.fixos.filter(f => f.cat !== CAT.cartao || f.cartaoN === c.n) });
 }
 function cartaoPrincipal(S){ return S.cartoes[0] || { nome: "Cartão", fech: 29, fechFev: 28, venc: 8 }; }
 function mesFaturaAberta(S){ return mk(vencimentoDe(S.hoje, cartaoPrincipal(S))); }
@@ -3128,6 +3138,7 @@ function faturaAtual(S){
     fixos: fixosItens, parcelas: parc, avulsos: avul,
     tFixos: soma(fixosItens, x => x.valor), tParc: soma(parc, x => x.valor), tAvul: soma(avul, l => l.va) };
   r.total = r2(r.tFixos + r.tParc + r.tAvul);
+  r.pagos = pagosDe(S, k); r.pago = totalPago(S, k); r.falta = r2(Math.max(0, r.total - r.pago));
   return r;
 }
 
@@ -3306,8 +3317,9 @@ function saldoEm(S, anc, d){
     /* modo app: o "dia a dia antes do app" é um valor só, mas aconteceu ao longo dos dias do mês: espalha do dia 1 até a data dele */
     if (S.app && l.origem === "onboarding" && l.cat === CAT.diario) { const n = dl.getDate();
       for (let i = 1; i <= n; i++) aplica(new Date(dl.getFullYear(), dl.getMonth(), i), fluxoConta(l) / n); return; }
-    aplica(dl, fluxoConta(l));
+    aplica(dl, fluxoConta(l) + (l.abat || 0));
   });
+  S.pagos.forEach(p => { depois = anc.ateId != null && p.id > anc.ateId && !p.noSaldo; aplica(p.data, -p.valor); });
   return r2(s);
 }
 function saldoConta(S){ const a = ancoraSaldo(S); return a ? { base: a, valor: saldoEm(S, a, S.hoje) } : null; }
@@ -3333,7 +3345,9 @@ function eventosMes(S, k){
     /* fatura que vence ainda este mês: o que já está lançado entra como certo; a estimativa de avulsos, como estimativa
        (assim "Incluir estimativas" desligado mostra só o lançado) */
     const fatura = (c, itens) => { if (c.venc <= hd) return;
-      const est = r2(soma(itens.filter(x => x.tipo === "estim"), x => x.valor)), cer = r2(soma(itens, x => x.valor) - est);
+      const est0 = r2(soma(itens.filter(x => x.tipo === "estim"), x => x.valor)), cer0 = r2(soma(itens, x => x.valor) - est0);
+      /* o que já foi pago antes cobre primeiro o lançado e depois a estimativa: só o resto ainda vai sair */
+      const pago = totalPago(S, k, c), cer = r2(Math.max(0, cer0 - pago) + Math.min(0, cer0)), est = r2(Math.max(0, est0 - Math.max(0, pago - Math.max(0, cer0))));
       push(c.venc, -cer, "Fatura " + c.nome, "certo"); push(c.venc, -est, "Fatura " + c.nome + " · avulsos estimados", "estim"); };
     const pf = previsaoMes(S, k);
     if (S.cartoes.length > 1) S.cartoes.forEach(c => fatura(c, pf.itens.cartao.filter(x => x.cartao === c.n)));
@@ -3348,6 +3362,9 @@ function eventosMes(S, k){
     if (x.dia === "spread") { for (let d = 1; d <= nd; d++) push(d, v / nd, x.desc, x.tipo); }
     else push(cat === "cartao" ? cartaoPor(S, x.cartao).venc : (x.dia || 1), v, x.desc + (cat === "cartao" ? (S.cartoes.length > 1 ? " (fatura " + cartaoPor(S, x.cartao).nome + ")" : " (fatura)") : ""), x.tipo);
   }));
+  if (S.pagos.length) S.cartoes.forEach(c => { const pago = totalPago(S, k, c); if (!pago) return;
+    const its = p.itens.cartao.filter(x => S.cartoes.length < 2 || x.cartao === c.n), est = soma(its.filter(x => x.tipo === "estim"), x => x.valor), cer = Math.max(0, r2(soma(its, x => x.valor) - est));
+    push(c.venc, r2(Math.min(pago, cer)), "Fatura " + c.nome + " já paga", "certo"); push(c.venc, r2(Math.min(Math.max(0, pago - cer), est)), "Fatura " + c.nome + " já paga", "estim"); });
   return ev;
 }
 
@@ -3535,7 +3552,7 @@ function calcular(D){
     }
     const c0 = fat.cartao, kAnt = addM(fat.k, -1), [ya, ma] = kAnt.split("-").map(Number), vAnt = new Date(ya, ma - 1, Math.min(c0.venc, diasNoMes(kAnt)));
     let fechada = null;
-    if (vAnt >= S.hoje) { const pa = previsaoMes(Sx, kAnt); fechada = { k: kAnt, venc: vAnt, fechamento: fechamentoDaFatura(kAnt, c0), total: pa.T.cartao.total, itens: pa.itens.cartao }; }
+    if (vAnt >= S.hoje) { const pa = previsaoMes(Sx, kAnt); fechada = { k: kAnt, venc: vAnt, fechamento: fechamentoDaFatura(kAnt, c0), total: pa.T.cartao.total, itens: pa.itens.cartao, pagos: pagosDe(Sx, kAnt), pago: totalPago(Sx, kAnt) }; fechada.falta = r2(Math.max(0, fechada.total - fechada.pago)); }
     return { cartao: fat.cartao, fat, parc, prevFaturas, faturasVencidas: faturasVencidas(Sx), m3: mediaAvulso3(Sx), fechada };
   };
   const ICP = infoCartao(S.cartoes.length > 1 ? porCartao(S, cartaoPrincipal(S)) : S);
@@ -3627,15 +3644,17 @@ function eventosDia(linha, dia){
   if (dia.real) {
     const y = +linha.k.slice(0,4), m = +linha.k.slice(5) - 1;
     return R.S.lanc.filter(l => { const dl = l.cat === "cartao" ? l.venc : l.data; return dl && dl.getFullYear() === y && dl.getMonth() === m && dl.getDate() === dia.d; })
-      .reduce((acc, l) => { if (l.cat === "cartao") { const f = acc.find(x => x.fat); if (f) f.valor -= l.va; else acc.push({ fat: true, desc: "Fatura do cartão", valor: -l.va }); }
-        else acc.push({ desc: l.desc, valor: l.cat === "entrada" ? l.va : -l.va }); return acc; }, []);
+      .reduce((acc, l) => { if (l.cat === "cartao") { const f = acc.find(x => x.fat); const v = l.va - (l.abat || 0); if (f) f.valor -= v; else acc.push({ fat: true, desc: "Fatura do cartão", valor: -v }); }
+        else acc.push({ desc: l.desc, valor: l.cat === "entrada" ? l.va : -l.va }); return acc; }, [])
+      .concat(R.S.pagos.filter(p => T.mk(p.data) === linha.k && p.data.getDate() === dia.d).map(p => ({ desc: "Pagamento da fatura · " + (R.S.cartoes.find(c => c.n === p.cartaoN) || { nome: "Cartão" }).nome, valor: -p.valor })))
+      .filter(e => !e.fat || Math.abs(e.valor) > 0.004);
   }
   const out = [];
   dia.ev.filter(e => !(e.tipo === "estim" && /^Di[aá]ri/.test(e.desc))).forEach(e => {
     if (/\(fatura\)$/.test(e.desc) || /^Fatura /.test(e.desc)) { const f = out.find(x => x.fat); if (f) f.valor += e.valor; else out.push({ fat: true, desc: "Fatura do cartão", valor: e.valor, tipo: e.tipo }); }
     else out.push({ desc: e.desc, valor: e.valor, tipo: e.tipo });
   });
-  return out;
+  return out.filter(e => !e.fat || Math.abs(e.valor) > 0.004);   // fatura toda paga antes: nada sai no vencimento
 }
 /* UI v2 (app): dia a dia em ListaDivisorias — dia, 1 nome + 1 metadado, saldo à direita; vários movimentos abrem no expansor */
 function listaDiasApp(linha, chave){
@@ -4274,7 +4293,7 @@ function cartaoFaces(I, attrs, extra){
   <div class="face front">
     <div class="row"><span class="nm">${esc(F.cartao.nome)}</span><span class="lbl">crédito</span></div>
     <div class="chip"></div><div class="spacer"></div>
-    <div class="lbl">Fatura em aberto</div><div class="amt">${fmt(F.total)}</div>
+    <div class="lbl">${!F.pago ? "Fatura em aberto" : F.falta > 0 ? "Falta pagar" : "Fatura paga"}</div><div class="amt">${fmt(F.pago && F.falta > 0 ? F.falta : F.total)}</div>
     <div class="row" style="margin-top:8px"><span class="lbl">Fecha ${fmtD(F.fechamento)}</span><span class="lbl">Vence ${fmtD(F.venc)}</span></div>
   </div>
   <div class="face back"><div class="stripe"></div>
@@ -4289,16 +4308,21 @@ function blocosCartaoApp(I, pre){
   const nI = k => k + (k === 1 ? " item" : " itens");
   const lx = (id, nome, meta, valor, corpo, extra) => xp(pre + id, `<span class="v2-li-t"><b>${nome}</b>${meta ? `<small>${meta}</small>` : ""}</span>${valor ? `<span class="v2-li-v num">${valor}</span>` : ""}`, corpo, "v2-xp " + (extra || ""));
   const kv2 = (nome, meta, valor) => `<div class="v2-li v2-kv"><span class="v2-li-t"><b>${nome}</b>${meta ? `<small>${meta}</small>` : ""}</span><span class="v2-li-v num">${valor}</span></div>`;
+  /* pagamento antecipado: cada um com o seu "Desfazer", o que falta e o botão para apontar */
+  const dm = d => fmtD(d).slice(0, 5);
+  const linhasPg = ps => ps.map(p => `<div class="v2-li v2-kv ew-pg"><span class="v2-li-t"><b>Pago em ${dm(p.data)}</b></span><span class="v2-li-v num">− ${fmt(p.valor)}</span><button type="button" class="ew-pg-x" data-ewpagx="${p.id}" aria-label="Desfazer o pagamento de ${fmt(p.valor)}">Desfazer</button></div>`).join("");
+  const pagas = f => !f.pago ? "" : linhasPg(f.pagos) + `<div class="v2-li v2-kv v2-tot"><span class="v2-li-t"><b>${f.falta > 0 ? "Falta pagar" : "Fatura paga"}</b>${f.pago - f.total > 0.004 ? `<small>${fmt(f.pago - f.total)} a mais do que está lançado</small>` : ""}</span><span class="v2-li-v num">${fmt(f.falta)}</span></div>`;
+  const btPg = f => `<button type="button" class="ew-pg-b ${f === F && Fc && !(Fc.pago && !Fc.falta) ? "ew-pg-2" : ""}" data-ewpag="${f.k}" data-c="${esc(F.cartao.n)}">${f.pago ? "Apontar outro pagamento" : "Paguei a fatura"}</button>`;
   const fechada = Fc ? `<div class="v2-sec2 up">Fatura fechada · vence ${fmtD(Fc.venc)}</div><div class="v2-lista">
-    ${lx("ff-itens", "A pagar", "fechou em " + fmtD(Fc.fechamento) + " · " + nI(Fc.itens.length), fmt(Fc.total), listaXp(Fc.itens.map(x => [x.desc, x.nota, x.valor])), "fechada")}</div>` : "";
+    ${lx("ff-itens", Fc.pago ? "Total da fatura" : "A pagar", "fechou em " + fmtD(Fc.fechamento) + " · " + nI(Fc.itens.length), fmt(Fc.total), listaXp(Fc.itens.map(x => [x.desc, x.nota, x.valor])), "fechada")}${pagas(Fc)}</div>${Fc.pago && !Fc.falta ? "" : btPg(Fc)}` : "";
   const a = fechada + `<div class="v2-sec2 up">Fatura de ${rotMesL(F.k)}</div><p class="v2-nota v2-nota-t">acumulado até ${fmtD(R.S.hoje)}${aberta ? " · ainda entram avulsos até " + fmtD(F.fechamento) : ""}</p>
   <div class="v2-lista fa-card">
     ${lx("fa-fixos", "Fixos de cartão", nI(F.fixos.length), fmt(F.tFixos), listaXp(F.fixos.map(x => [x.desc, x.nota, x.valor])), "fixos")}
     ${lx("fa-parc", "Parcelas", nI(F.parcelas.length), fmt(F.tParc), listaXp(F.parcelas.map(x => [x.desc, x.nota + (x.data ? " · compra " + fmtD(x.data) : ""), x.valor])), "parcelas")}
     ${lx("fa-avul", "Avulsos registrados", nI(F.avulsos.length), fmt(F.tAvul), listaXp(F.avulsos.map(l => [l.desc, fmtD(l.data) + (l.sub ? " · " + l.sub : ""), l.va])), "avulsos")}
-    <div class="v2-li v2-kv v2-tot"><span class="v2-li-t"><b>Total</b></span><span class="v2-li-v num">${fmt(F.total)}</span></div>
+    <div class="v2-li v2-kv v2-tot"><span class="v2-li-t"><b>Total</b></span><span class="v2-li-v num">${fmt(F.total)}</span></div>${pagas(F)}
     ${lx("fc-calc", "Como é calculado", "fixos + parcelas + avulsos", "", `<p class="v2-nota v2-nota-t">${fmt(F.tFixos)} + ${fmt(F.tParc)} + ${fmt(F.tAvul)} = ${fmt(F.total)}</p>${aberta ? `<p class="v2-nota v2-nota-t">Fatura aberta até ${fmtD(F.fechamento)}: os avulsos ainda entram. A previsão completa está em "Próximas faturas".</p>` : ""}`, "calc")}
-  </div>
+  </div>${F.pago && !F.falta && !aberta ? "" : btPg(F)}
   ${I.parc.length ? `<div class="v2-sec2 up">Parcelamentos em andamento</div><div class="v2-lista">${I.parc.map(p => kv2(esc(p.desc), p.total + "x de " + fmt(p.valorParcela) + " · compra " + fmtD(p.data), "até " + rotMes(p.ultimoMes))).join("")}</div>` : ""}`;
   /* próximas: um metadado só (mesma prioridade das "Próximas" da pilha): parcelamento que termina → certo/estimado */
   const metaPf = p => p.terminam.length ? (p.terminam.length === 1 ? "última parcela: " + esc(p.terminam[0].desc) : p.terminam.length + " parcelamentos terminam")
@@ -4307,7 +4331,8 @@ function blocosCartaoApp(I, pre){
   <div class="v2-lista pf-lista">${I.prevFaturas.map(p => lx("pf-" + p.k, rotMes(p.k) + (p.aberta ? " · aberta" : ""), metaPf(p), fmt(p.T.total), gruposTipo(p.itens, ["certo", "estim"]), "pf" + (p.terminam.length ? " fim" : ""))).join("")}
     ${lx("pf-leg", "O que é certo e estimado", "como a previsão do cartão é feita", "", `<p class="v2-nota v2-nota-t">Toque num mês para ver os lançamentos. <b>Certo</b> = fixos de cartão + parcelas e avulsos já registrados. <b>Estimado</b> = avulso pela média das últimas ${I.m3.base.length} faturas vencidas (${fmt(I.m3.valor)}), descontado o já registrado.</p>`, "calc")}</div>
   <div class="v2-sec2 up">Últimas faturas</div>
-  <div class="v2-lista">${ult.length ? ult.map(f => kv2(rotMesL(f.k), "fixos " + fmt(f.fixos) + " · parcelas " + fmt(f.parcelas) + " · avulso " + fmt(f.avulso), fmt(f.total))).join("") : `<p class="v2-mv-vazio">Nenhuma fatura vencida.</p>`}</div>`;
+  <div class="v2-lista">${ult.length ? ult.map(f => { const meta = "fixos " + fmt(f.fixos) + " · parcelas " + fmt(f.parcelas) + " · avulso " + fmt(f.avulso);
+    return f.pagos.length ? lx("uf-" + f.k, rotMesL(f.k), meta + " · pagamento apontado", fmt(f.total), linhasPg(f.pagos)) : kv2(rotMesL(f.k), meta, fmt(f.total)); }).join("") : `<p class="v2-mv-vazio">Nenhuma fatura vencida.</p>`}</div>`;
   return { a, b };
 }
 function blocosCartao(I, pre){
@@ -4343,7 +4368,7 @@ function palDe(I, i){ const c = I.fat && I.fat.cartao && I.fat.cartao.cor; retur
 function renderCartao(){
   if (!R.cartoes) {   /* um cartão só: exatamente como sempre foi */
     const I = { fat: R.fat, parc: R.parc, prevFaturas: R.prevFaturas, faturasVencidas: R.faturasVencidas, m3: R.m3, fechada: R.fechada }, B = blocosCartao(I, "");
-    $("tab-cartao").innerHTML = (R.S.app ? `<div class="cs-h"><h2 id="cs-tit">Cartão</h2><span class="v2-cs-tot">${fmt(R.fat.total)} em aberto</span></div>` : "") + `
+    $("tab-cartao").innerHTML = (R.S.app ? `<div class="cs-h"><h2 id="cs-tit">Cartão</h2><span class="v2-cs-tot">${fmt(R.fat.falta)} em aberto</span></div>` : "") + `
 <div class="cols"><div class="col-a">
 <h2>Fatura atual</h2>
 ${cartaoFaces(I, 'id="cc" aria-label="Cartão: toque para virar"', palDe(I, -1) >= 0 ? "pal-" + palDe(I, -1) : "")}
@@ -4358,7 +4383,7 @@ ${B.b}
   }
   /* vários cartões: pilha (como a Carteira do iPhone) → toque abre um cartão */
   const n = R.cartoes.length, sel = UI.cSel != null && UI.cSel < n ? UI.cSel : null;
-  const app = R.S.app, aberto = R.cartoes.reduce((a, I) => a + I.fat.total, 0);
+  const app = R.S.app, aberto = R.cartoes.reduce((a, I) => a + I.fat.falta, 0);
   $("tab-cartao").innerHTML = `
 <div class="cs ${sel != null ? "sel compacto" : ""}" id="cs">
   <div class="cs-h"><h2 id="cs-tit">${sel != null ? "Fatura atual" : "Cartões"}</h2>${app ? `<span class="v2-cs-tot" id="cs-tot">${fmt(aberto)} em aberto</span>` : ""}

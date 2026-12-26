@@ -63,3 +63,12 @@ Pedido do dono do projeto depois da análise do repositório. Escolhas de implem
 - **Vencimento 29, 30 ou 31** em mês curto cai no último dia do mês (cartão e conta fixa). Compras já gravadas na fatura errada são corrigidas uma vez, na abertura.
 - **"Hoje" é conferido** quando o app volta para a tela e a cada minuto.
 - **Dados ilegíveis** abrem uma tela própria (restaurar, salvar a cópia, começar do zero), nunca o onboarding direto. A cópia fica em `eyeswide.dados.danificado`.
+
+## "Paguei a fatura" (26/12/2026)
+Pedido do dono do projeto (um amigo pagou a fatura antes do vencimento e não tinha como apontar). Escolhas de implementação:
+- **O dinheiro sai do saldo na data do pagamento**; no vencimento sai só o que faltar. A sobra do mês não muda. Sem apontamento, vale a regra de sempre: a fatura inteira sai no vencimento.
+- **Pagamento em partes** é permitido. Juros do que ficar sem pagar estão fora desta versão.
+- **Guardado em `pagamentosFatura`** (`id`, `cartao`, `mes` do vencimento, `data`, `valor`), fora dos lançamentos: não vira gasto, categoria nem média. Vai junto no backup.
+- **Pagou mais do que está lançado:** sai da conta o valor pago; a compra esquecida, quando lançada, entra já paga.
+- **Saldo já corrigido na mão:** se o último saldo foi informado no mesmo dia, a folha pergunta se ele já desconta o pagamento (`noSaldo`). Informado depois, já conta.
+- **Desfazer** fica na linha do pagamento, na aba Cartão, inclusive nas últimas faturas.
